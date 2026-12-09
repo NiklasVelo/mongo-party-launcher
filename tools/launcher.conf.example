@@ -1,0 +1,29 @@
+# Konfiguration für tools/release_launcher.sh.
+#
+# Empfohlen: keine eigene Datei, sondern die tools/release.conf des Spiel-Repos verwenden:
+#   tools/release_launcher.sh --conf ../mongo-party/tools/release.conf
+# Dann stimmen Update-Adresse und Signierschlüssel garantiert mit den Spiel-Releases überein.
+#
+# Eigene Datei: cp tools/launcher.conf.example tools/launcher.conf (steht in .gitignore).
+# Die Beispielwerte (example.org) sind Platzhalter und funktionieren so nicht.
+
+# Adresse des Servers (IP oder Domain). Kommt NICHT in den Launcher (den Eintrag machen die
+# Spieler selbst), wird nur für die Hinweise am Ende verwendet.
+SERVER_ADDRESS="203.0.113.10"
+
+# SSH-Ziel (Benutzer@Server) und Port für den Upload. Der Release-Benutzer, den
+# setup_update_server.sh im Spiel-Repo anlegt, reicht (kein sudo nötig).
+SSH_TARGET="mongo-release@203.0.113.10"
+SSH_PORT=22
+
+# Ordner auf dem Server, den der Webserver (Caddy) unter http(s)://SERVER_ADDRESS/ ausliefert.
+REMOTE_WWW_DIR="/var/www/mongo-party"
+
+# Godot 4.7.2 (genau diese Version) mit installierten Export-Vorlagen.
+# Unter Windows/Git Bash z. B. GODOT="/c/Godot/Godot_v4.7.2-stable_win64_console.exe"
+GODOT="godot"
+
+# Privater Signierschlüssel, DERSELBE wie für tools/release.sh im Spiel-Repo.
+# Liegt außerhalb aller Repos, wird beim ersten Lauf erzeugt, falls er fehlt.
+# Der Launcher bekommt nur den öffentlichen Teil eingebaut.
+SIGNING_KEY="$HOME/.config/mongo-party/release_key.pem"

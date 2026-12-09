@@ -1,0 +1,32 @@
+; Launcher für Mongo Party (eigenes Repo, unabhängig vom Spiel gebaut).
+; Eine Serveradresse gibt es hier nicht: Die Spieler tragen sie im Launcher ein.
+; Der öffentliche Schlüssel steht absichtlich leer im Repo; tools/release_launcher.sh
+; trägt ihn nur in eine Bau-Kopie unter build/ ein.
+
+config_version=5
+
+[application]
+
+config/name="Mongo Party Launcher"
+config/version="1.0.0"
+run/main_scene="res://launcher.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="MongoPartyLauncher"
+
+[display]
+
+window/size/viewport_width=900
+window/size/viewport_height=560
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[mongo_party]
+
+update/public_key=""
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
