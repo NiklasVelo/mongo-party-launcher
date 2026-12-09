@@ -2,13 +2,13 @@ extends Control
 ## Oberfläche des Launchers: zeigt installierte und neueste Version, installiert Updates
 ## (Logik in updater.gd) und startet das Spiel als eigenen Prozess.
 ##
-## Die Serveradresse trägt der Spieler beim ersten Start ein (IP oder Domain, optional
-## mit Port); sie wird gespeichert und lässt sich mit „Server ändern“ wechseln.
+## Updates kommen immer aus den GitHub-Releases des Spiels. Die Adresse des Spielservers
+## (IP oder Domain, optional mit Port) ist freiwillig und gilt nur fürs Spielen: Der
+## Launcher gibt sie beim Start ans Spiel weiter.
 ##
-## Schalter: --server ADRESSE setzt und speichert die Serveradresse (wie die Eingabe).
-## Testmodus ohne Fenster: --auto-update prüft, installiert bei Bedarf und beendet sich
-## (Exit-Code 0 = alles gut, 1 = Fehler). Zum Testen außerdem --manifest-url URL und
-## --public-key-file DATEI.
+## Schalter: --server ADRESSE setzt und speichert die Adresse des Spielservers.
+## --auto-update prüft ohne Fenster, installiert bei Bedarf und beendet sich
+## (Exit-Code 0 = alles gut, 1 = Fehler).
 
 const Updater := preload("res://updater.gd")
 const TITLE_FONT := preload("res://assets/LuckiestGuy-Regular.ttf")
@@ -33,7 +33,6 @@ var _server_label: Label
 var _server_change_button: Button
 var _server_box: VBoxContainer
 var _server_edit: LineEdit
-var _server_cancel_button: Button
 var _busy := false
 
 
@@ -52,18 +51,15 @@ func _ready() -> void:
 	_refresh_server()
 	if "--auto-update" in OS.get_cmdline_user_args():
 		_run_auto_update.call_deferred()
-	elif _updater.manifest_url().is_empty():
-		_show_server_input(true)
 	else:
+		if _updater.server_address().is_empty():
+			_show_server_input()
 		_check_for_updates.call_deferred()
 
 
 # --- Ablauf --------------------------------------------------------------------
 
 func _check_for_updates() -> void:
-	if _updater.manifest_url().is_empty():
-		_show_server_input(true)
-		return
 	_set_busy(true)
 	_launcher_button.visible = false
 	var ok: bool = await _updater.check()
@@ -123,7 +119,7 @@ func _on_play_pressed() -> void:
 
 
 func _run_auto_update() -> void:
-	print("Launcher %s, Server: '%s', Manifest: %s" % [Updater.launcher_version(), _updater.server_address(), _updater.manifest_url()])
+	print("Launcher %s, Spielserver: '%s', Quelle: %s" % [Updater.launcher_version(), _updater.server_address(), Updater.GAME_REPO])
 	print("Installiert: '%s'" % _updater.installed_version())
 	var ok: bool = await _updater.check()
 	if ok and not _updater.required_launcher_version().is_empty():
@@ -141,21 +137,18 @@ func _run_auto_update() -> void:
 	get_tree().quit(0 if ok else 1)
 
 
-# --- Serveradresse -------------------------------------------------------------
+# --- Spielserver ---------------------------------------------------------------
 
 func _refresh_server() -> void:
 	var address := _updater.server_address()
-	_server_label.text = "Server: " + (address if not address.is_empty() else "nicht eingetragen")
+	_server_label.text = "Spielserver: " + (address if not address.is_empty() else "nicht eingetragen")
 
 
-func _show_server_input(first_time: bool = false) -> void:
+func _show_server_input() -> void:
 	_server_box.visible = true
 	_server_change_button.visible = false
-	_server_cancel_button.visible = not _updater.server_address().is_empty()
 	_server_edit.text = _updater.server_address()
 	_server_edit.grab_focus()
-	if first_time:
-		_set_status("Trag die Adresse des Servers ein (IP oder Domain). Du bekommst sie von dem, der den Server betreibt.")
 
 
 func _hide_server_input() -> void:
@@ -170,8 +163,8 @@ func _on_server_save() -> void:
 		return
 	_hide_server_input()
 	_refresh_server()
-	_refresh_versions()
-	_check_for_updates()
+	if not _busy:
+		_set_status("Spielserver gespeichert.", OK_COLOR)
 
 
 # --- Anzeige -------------------------------------------------------------------
@@ -265,7 +258,7 @@ func _build_ui() -> void:
 	_server_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.95))
 	server_row.add_child(_server_label)
 	_server_change_button = Button.new()
-	_server_change_button.text = "Server ändern"
+	_server_change_button.text = "Spielserver ändern"
 	_server_change_button.pressed.connect(_show_server_input)
 	server_row.add_child(_server_change_button)
 
@@ -285,12 +278,12 @@ func _build_ui() -> void:
 	save.text = "Speichern"
 	save.pressed.connect(_on_server_save)
 	edit_row.add_child(save)
-	_server_cancel_button = Button.new()
-	_server_cancel_button.text = "Abbrechen"
-	_server_cancel_button.pressed.connect(_hide_server_input)
-	edit_row.add_child(_server_cancel_button)
+	var close := Button.new()
+	close.text = "Später"
+	close.pressed.connect(_hide_server_input)
+	edit_row.add_child(close)
 	var hint := Label.new()
-	hint.text = "Updates werden nur installiert, wenn sie echt signiert sind, egal welcher Server sie liefert."
+	hint.text = "Adresse fürs Spielen; du bekommst sie von dem, der den Server betreibt. Du kannst sie auch später eintragen."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
@@ -357,7 +350,7 @@ func _build_ui() -> void:
 	_launcher_button = Button.new()
 	_launcher_button.text = "Neuen Launcher herunterladen"
 	_launcher_button.visible = false
-	_launcher_button.pressed.connect(func() -> void: OS.shell_open(_updater.launcher_download_page()))
+	_launcher_button.pressed.connect(func() -> void: OS.shell_open(Updater.LAUNCHER_PAGE))
 	row.add_child(_launcher_button)
 	var quit := Button.new()
 	quit.text = "Beenden"

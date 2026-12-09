@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Hilfsbefehle für tools/release_launcher.sh (Einstellung setzen, zippen, Downloadseite).
+"""Hilfsbefehle für tools/build_launcher.sh (Einstellung setzen, zippen).
 
-Wird nur von release_launcher.sh aufgerufen. Braucht nur die Python-Standardbibliothek.
+Wird nur von build_launcher.sh aufgerufen. Braucht nur die Python-Standardbibliothek.
 """
 import argparse
-import html
 import json
 import os
 import re
@@ -70,35 +69,6 @@ def make_zip(out, prefix, files):
                 z.writestr(info, f.read(), compresslevel=9)
 
 
-def write_index(launcher_version, out):
-    """Einfache Downloadseite für den Launcher (index.html im Downloadbereich)."""
-    def link(file, label):
-        return '<a class="btn" href="launcher/%s">%s</a>' % (html.escape(file), html.escape(label))
-    page = """<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><title>Mongo Party</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-font-family:system-ui,sans-serif;background:linear-gradient(160deg,#2a1050,#120828);color:#eee}
-main{background:#1a0f2ee6;border:2px solid #ffd13380;border-radius:14px;padding:32px 40px;max-width:520px}
-h1{color:#ffd133;margin:0 0 8px;font-size:44px;letter-spacing:1px}
-.btn{display:inline-block;margin:8px 8px 0 0;padding:12px 20px;border-radius:8px;background:#ffd133;
-color:#2a1050;font-weight:700;text-decoration:none}
-small{color:#aaa}
-</style></head><body><main>
-<h1>Mongo Party</h1>
-<p>Lade den Launcher herunter, entpacke ihn und starte ihn. Er installiert das Spiel
-und hält es automatisch aktuell.</p>
-<p>%s %s</p>
-<p><small>Launcher %s. Linux: nach dem Entpacken einmal <code>chmod +x MongoPartyLauncher.x86_64</code>,
-falls er nicht startet. Windows: Wenn SmartScreen warnt, auf &bdquo;Weitere Informationen&ldquo;
-und &bdquo;Trotzdem ausf&uuml;hren&ldquo; klicken.</small></p>
-</main></body></html>
-""" % (link("MongoPartyLauncher-Windows.zip", "Windows"), link("MongoPartyLauncher-Linux.zip", "Linux"),
-       html.escape(launcher_version))
-    _write(out, page)
-
-
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -110,9 +80,6 @@ def main():
     p.add_argument("file"); p.add_argument("section"); p.add_argument("key")
     p = sub.add_parser("zip")
     p.add_argument("out"); p.add_argument("--prefix", default=""); p.add_argument("files", nargs="+")
-    p = sub.add_parser("index")
-    p.add_argument("--launcher-version", required=True)
-    p.add_argument("--out", required=True)
     args = parser.parse_args()
 
     if args.cmd == "set-setting":
@@ -123,8 +90,6 @@ def main():
         print(get_setting(args.file, args.section, args.key))
     elif args.cmd == "zip":
         make_zip(args.out, args.prefix, args.files)
-    elif args.cmd == "index":
-        write_index(args.launcher_version, args.out)
 
 
 if __name__ == "__main__":

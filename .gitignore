@@ -1,12 +1,10 @@
 # Godot-Importcache
 .godot/
 
-# Gebaute Launcher, Bau-Kopie mit eingetragener Adresse und öffentlichem Schlüssel
+# Gebaute Launcher, Bau-Kopie mit eingetragenem öffentlichem Schlüssel
 build/
-
-# Eigene Konfiguration (Serveradresse, Pfad zum Schlüssel); nie committen
-tools/launcher.conf
 
 # Schlüssel gehören nie ins Repo
 *.pem
 *.key
+__pycache__/

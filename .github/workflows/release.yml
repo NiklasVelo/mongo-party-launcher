@@ -5,8 +5,8 @@
 # Einmalig einrichten (Repo-Einstellungen):
 #   Settings -> Secrets and variables -> Actions -> Variables -> New repository variable
 #   Name: LAUNCHER_PUBLIC_KEY
-#   Wert: der ÖFFENTLICHE Schlüssel als PEM, auf Joshs Rechner ausgeben mit
-#         openssl pkey -in ~/.config/mongo-party/release_key.pem -pubout
+#   Wert: der ÖFFENTLICHE Schlüssel als PEM. Josh gibt ihn im Spiel-Repo aus mit
+#         tools/release.sh --public-key
 #   (Der private Schlüssel kommt nie zu GitHub, auch nicht als Secret.)
 name: Launcher-Release
 
@@ -66,7 +66,7 @@ jobs:
             templates/templates/windows_release_x86_64_console.exe templates/templates/version.txt "$TPL/"
 
       - name: Launcher bauen
-        run: tools/release_launcher.sh --public-key "$RUNNER_TEMP/public_key.pem" --dry-run
+        run: tools/build_launcher.sh --public-key "$RUNNER_TEMP/public_key.pem"
 
       - name: Release "latest" aktualisieren
         env:
@@ -76,7 +76,7 @@ jobs:
           FINGERPRINT="$(openssl pkey -pubin -in build/public_key.pem -outform DER | openssl dgst -sha256 | sed 's/.*= //')"
           NOTES="Mongo Party Launcher $VERSION, gebaut aus ${GITHUB_SHA::7}.
 
-          Zip herunterladen, entpacken, starten (Windows: MongoPartyLauncher.exe, Linux: MongoPartyLauncher.x86_64) und die Serveradresse eintragen, die du vom Betreiber des Servers bekommst.
+          Zip herunterladen, entpacken, starten (Windows: MongoPartyLauncher.exe, Linux: MongoPartyLauncher.x86_64). Das Spiel installiert der Launcher selbst. Zum Mitspielen die Adresse des Spielservers eintragen.
 
           SHA-256 des eingebauten öffentlichen Schlüssels: $FINGERPRINT"
           # Tag "latest" auf diesen Commit setzen (nur der Workflow tut das).
