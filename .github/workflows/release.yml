@@ -1,0 +1,90 @@
+# Baut den Launcher bei jedem Push auf main für Linux und Windows und hängt ihn an das
+# GitHub-Release "latest" (wird bei jedem Lauf aktualisiert, das Tag "latest" setzt der
+# Workflow selbst auf den gebauten Commit).
+#
+# Einmalig einrichten (Repo-Einstellungen):
+#   Settings -> Secrets and variables -> Actions -> Variables -> New repository variable
+#   Name: LAUNCHER_PUBLIC_KEY
+#   Wert: der ÖFFENTLICHE Schlüssel als PEM, auf Joshs Rechner ausgeben mit
+#         openssl pkey -in ~/.config/mongo-party/release_key.pem -pubout
+#   (Der private Schlüssel kommt nie zu GitHub, auch nicht als Secret.)
+name: Launcher-Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: launcher-release
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_BASE_URL: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+  # SHA-512 aus SHA512-SUMS.txt des offiziellen Godot-Releases 4.7.2-stable
+  GODOT_ZIP_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+  TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Öffentlichen Schlüssel prüfen
+        env:
+          LAUNCHER_PUBLIC_KEY: ${{ vars.LAUNCHER_PUBLIC_KEY }}
+        run: |
+          if [ -z "$LAUNCHER_PUBLIC_KEY" ]; then
+            echo "::error::Repository-Variable LAUNCHER_PUBLIC_KEY fehlt (siehe Kopf dieser Datei). Ohne Schlüssel würde der Launcher keine Updates annehmen."
+            exit 1
+          fi
+          printf '%s\n' "$LAUNCHER_PUBLIC_KEY" > "$RUNNER_TEMP/public_key.pem"
+          openssl pkey -pubin -in "$RUNNER_TEMP/public_key.pem" -noout \
+            || { echo "::error::LAUNCHER_PUBLIC_KEY ist kein öffentlicher Schlüssel im PEM-Format."; exit 1; }
+
+      - name: Godot und Export-Vorlagen holen (Prüfsumme)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo godot.zip "$GODOT_BASE_URL/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSLo templates.tpz "$GODOT_BASE_URL/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          echo "$GODOT_ZIP_SHA512  godot.zip" | sha512sum -c -
+          echo "$TEMPLATES_SHA512  templates.tpz" | sha512sum -c -
+          unzip -q godot.zip
+          echo "GODOT=$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+          TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TPL"
+          # Nur die vier gebrauchten Dateien entpacken (das Archiv hat über 1 GB).
+          unzip -q templates.tpz templates/linux_release.x86_64 templates/windows_release_x86_64.exe \
+            templates/windows_release_x86_64_console.exe templates/version.txt -d templates
+          cp templates/templates/linux_release.x86_64 templates/templates/windows_release_x86_64.exe \
+            templates/templates/windows_release_x86_64_console.exe templates/templates/version.txt "$TPL/"
+
+      - name: Launcher bauen
+        run: tools/release_launcher.sh --public-key "$RUNNER_TEMP/public_key.pem" --dry-run
+
+      - name: Release "latest" aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(python3 tools/launcher_helper.py get-setting project.godot application config/version)"
+          FINGERPRINT="$(openssl pkey -pubin -in build/public_key.pem -outform DER | openssl dgst -sha256 | sed 's/.*= //')"
+          NOTES="Mongo Party Launcher $VERSION, gebaut aus ${GITHUB_SHA::7}.
+
+          Zip herunterladen, entpacken, starten (Windows: MongoPartyLauncher.exe, Linux: MongoPartyLauncher.x86_64) und die Serveradresse eintragen, die du vom Betreiber des Servers bekommst.
+
+          SHA-256 des eingebauten öffentlichen Schlüssels: $FINGERPRINT"
+          # Tag "latest" auf diesen Commit setzen (nur der Workflow tut das).
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "Launcher $VERSION (neueste)" --notes "$NOTES" --latest
+          else
+            gh release create latest --title "Launcher $VERSION (neueste)" --notes "$NOTES" --latest --verify-tag
+          fi
+          gh release upload latest build/MongoPartyLauncher-Linux.zip build/MongoPartyLauncher-Windows.zip --clobber

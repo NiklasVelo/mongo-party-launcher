@@ -9,6 +9,8 @@
 #                      Adresse und Signierschlüssel garantiert mit den Spiel-Releases überein.
 #   --dry-run          nur bauen (Ergebnis in build/), nichts hochladen
 #   --local-dir DIR    statt per SSH in einen lokalen Ordner veröffentlichen (Test)
+#   --public-key DATEI nur den öffentlichen Schlüssel (PEM) verwenden, kein privater nötig.
+#                      Mit --dry-run geht das auch ohne Konfiguration (GitHub-Workflow).
 #
 # Gebraucht werden aus der Konfiguration: GODOT, SIGNING_KEY und zum Hochladen
 # SSH_TARGET, SSH_PORT, REMOTE_WWW_DIR, SERVER_ADDRESS. Vorlage: tools/launcher.conf.example.
@@ -24,25 +26,31 @@ die() { echo "FEHLER: $*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
 
 CONF="${LAUNCHER_CONF:-$ROOT/tools/launcher.conf}"
-DRY_RUN=0; LOCAL_DIR=""
+DRY_RUN=0; LOCAL_DIR=""; PUBLIC_KEY_FILE=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--conf) CONF="${2:?--conf braucht eine Datei}"; shift ;;
 		--dry-run) DRY_RUN=1 ;;
 		--local-dir) LOCAL_DIR="${2:?--local-dir braucht einen Ordner}"; shift ;;
-		-h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+		--public-key) PUBLIC_KEY_FILE="${2:?--public-key braucht eine Datei}"; shift ;;
+		-h|--help) sed -n '2,19p' "$0"; exit 0 ;;
 		*) die "Unbekannter Schalter: $1 (Hilfe: tools/release_launcher.sh --help)" ;;
 	esac
 	shift
 done
 
-[ -f "$CONF" ] || die "$CONF fehlt.
+if [ -f "$CONF" ]; then
+	CONF="$(cd "$(dirname "$CONF")" && pwd)/$(basename "$CONF")"
+	# shellcheck disable=SC1090
+	source "$CONF"
+elif [ -n "$PUBLIC_KEY_FILE" ] && [ "$DRY_RUN" = 1 ]; then
+	CONF="(keine Konfiguration)"   # nur bauen, z. B. im GitHub-Workflow; GODOT aus der Umgebung
+else
+	die "$CONF fehlt.
   Am einfachsten die Konfiguration des Spiel-Repos verwenden:
     tools/release_launcher.sh --conf ../mongo-party/tools/release.conf
   oder eine eigene anlegen: cp tools/launcher.conf.example tools/launcher.conf"
-CONF="$(cd "$(dirname "$CONF")" && pwd)/$(basename "$CONF")"
-# shellcheck disable=SC1090
-source "$CONF"
+fi
 SERVER_ADDRESS="${SERVER_ADDRESS:-${DOMAIN:-}}"
 SSH_TARGET="${SSH_TARGET:-}"
 SSH_PORT="${SSH_PORT:-22}"
@@ -70,7 +78,7 @@ upload() { scp "${SCP_OPTS[@]}" -q "$@"; }
 # --- Signierschlüssel ----------------------------------------------------------
 # Derselbe Schlüssel signiert im Spiel-Repo (tools/release.sh) jedes Manifest. Der Launcher
 # bekommt nur den öffentlichen Teil. Fehlt der Schlüssel, wird er hier einmalig erzeugt.
-if [ ! -f "$SIGNING_KEY" ]; then
+if [ -z "$PUBLIC_KEY_FILE" ] && [ ! -f "$SIGNING_KEY" ]; then
 	step "Erzeuge neuen Signierschlüssel: $SIGNING_KEY"
 	mkdir -p "$(dirname "$SIGNING_KEY")"
 	(umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$SIGNING_KEY" 2>/dev/null) \
@@ -84,7 +92,7 @@ if [ ! -f "$SIGNING_KEY" ]; then
   !!! Geht sie verloren, muss jeder Spieler den Launcher neu herunterladen.
 EOT
 fi
-case "$(cd "$(dirname "$SIGNING_KEY")" && pwd)/" in
+[ -n "$PUBLIC_KEY_FILE" ] || case "$(cd "$(dirname "$SIGNING_KEY")" && pwd)/" in
 	"$ROOT"/*) die "Der Signierschlüssel liegt im Launcher-Repo ($SIGNING_KEY). Bitte außerhalb ablegen, z. B. ~/.config/mongo-party/." ;;
 esac
 
@@ -98,7 +106,14 @@ rm -rf "$SRC" "$OUT/linux" "$OUT/windows" && mkdir -p "$SRC"
 # Bau-Kopie ohne Importcache und ohne build/: Nur dort wird der öffentliche Schlüssel
 # eingetragen, die project.godot im Repo bleibt leer.
 tar --exclude=./.godot --exclude=./build --exclude=./.git -cf - . | (cd "$SRC" && tar -xf -)
-openssl pkey -in "$SIGNING_KEY" -pubout -out "$OUT/public_key.pem" 2>/dev/null || die "Öffentlicher Schlüssel aus $SIGNING_KEY nicht lesbar."
+if [ -n "$PUBLIC_KEY_FILE" ]; then
+	openssl pkey -pubin -in "$PUBLIC_KEY_FILE" -out "$OUT/public_key.pem.tmp" 2>/dev/null \
+		|| { rm -f "$OUT/public_key.pem.tmp"; die "$PUBLIC_KEY_FILE ist kein öffentlicher Schlüssel (PEM, -----BEGIN PUBLIC KEY-----)."; }
+else
+	openssl pkey -in "$SIGNING_KEY" -pubout -out "$OUT/public_key.pem.tmp" 2>/dev/null \
+		|| { rm -f "$OUT/public_key.pem.tmp"; die "Öffentlicher Schlüssel aus $SIGNING_KEY nicht lesbar."; }
+fi
+mv -f "$OUT/public_key.pem.tmp" "$OUT/public_key.pem"
 helper set-setting-file "$SRC/project.godot" mongo_party update/public_key "$OUT/public_key.pem"
 echo "  Schlüssel-Fingerabdruck: $(openssl pkey -pubin -in "$OUT/public_key.pem" -outform DER | openssl dgst -sha256 | sed 's/.*= //')"
 

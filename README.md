@@ -5,6 +5,14 @@ hält es aktuell und startet es. Das Spiel selbst liegt in einem eigenen Repo
 ([devjosh8/mongo-party](https://github.com/devjosh8/mongo-party)); dort stehen auch das
 Release-Skript für Spiel-Updates und die Server-Einrichtung.
 
+## Download
+
+**[Neueste Version auf der Releases-Seite](https://github.com/NiklasVelo/mongo-party-launcher/releases/latest)**
+(direkt: [Windows](https://github.com/NiklasVelo/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Windows.zip),
+[Linux](https://github.com/NiklasVelo/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Linux.zip)).
+Zip entpacken, starten, die Serveradresse eintragen. Der Download über GitHub läuft per HTTPS;
+in den Release-Notizen steht der Fingerabdruck des eingebauten Prüfschlüssels.
+
 ## Was er tut
 
 1. Beim ersten Start fragt er nach der **Serveradresse** (IP oder Domain, optional mit Port,
@@ -97,7 +105,8 @@ Das Skript
 - lädt sie samt Downloadseite (`index.html`) in den Downloadordner des Servers.
 
 Schalter: `--dry-run` (nur bauen, Ergebnis in `build/`), `--local-dir DIR` (statt per SSH in
-einen Ordner veröffentlichen, zum Testen). Eigene Konfiguration statt der des Spiel-Repos:
+einen Ordner veröffentlichen, zum Testen), `--public-key DATEI` (nur mit öffentlichem Schlüssel
+bauen, wie im GitHub-Workflow). Eigene Konfiguration statt der des Spiel-Repos:
 `cp tools/launcher.conf.example tools/launcher.conf` (steht in `.gitignore`).
 
 Nach einer Änderung am Launcher: Version in `project.godot` (`application/config/version`)
@@ -130,6 +139,21 @@ Schalter des Launchers: `--server ADRESSE` (setzt und speichert die Adresse wie 
 `--auto-update` (ohne Fenster prüfen und installieren, Exit-Code 0/1), `--manifest-url URL`,
 `--public-key-file DATEI`.
 
+## GitHub-Release (automatisch)
+
+`.github/workflows/release.yml` baut bei jedem Push auf `main` (oder von Hand über „Run
+workflow“) den Launcher für Linux und Windows mit Godot 4.7.2 headless (Godot und
+Export-Vorlagen werden mit fester SHA-512 geprüft) und hängt beide Zips an das Release
+**`latest`**. Das Tag `latest` setzt der Workflow selbst auf den gebauten Commit.
+
+Einmalig nötig: Repository-Variable `LAUNCHER_PUBLIC_KEY` (Settings → Secrets and variables →
+Actions → Variables) mit dem **öffentlichen** Schlüssel, auf Joshs Rechner ausgegeben mit
+`openssl pkey -in ~/.config/mongo-party/release_key.pem -pubout`. Der private Schlüssel kommt
+nie zu GitHub. Ohne die Variable bricht der Workflow mit einer Meldung ab.
+
+Lokal dasselbe bauen: `tools/release_launcher.sh --public-key public_key.pem --dry-run`.
+
 ## Lizenz
 
-Noch nicht festgelegt.
+[MIT](LICENSE), Copyright Josh (devjosh8) und Niklas Mennigen. Die Schrift Luckiest Guy steht
+unter Apache-2.0 (`assets/LuckiestGuy-LICENSE.txt`).
