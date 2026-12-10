@@ -6,9 +6,9 @@ Quelle, sondern nur der **Unterschrift** des Herausgebers (Josh).
 ## Was geprüft wird
 
 - **Unterschrift:** Der öffentliche Schlüssel ist beim Bauen fest eingebaut. Ein Manifest ohne
-  gültige Signatur (RSA, SHA-256) wird verworfen. Der private Schlüssel liegt nur auf Joshs
-  Rechner, nie in einem Repo und nie bei GitHub. Wer nur Joshs GitHub-Konto übernimmt, kann damit
-  kein fremdes Spiel an bestehende Launcher verteilen.
+  gültige Signatur (RSA, SHA-256) wird verworfen. Der private Schlüssel liegt auf Joshs
+  Rechner und als Secret `RELEASE_KEY` im Spiel-Repo (nur für Releases vom Branch `main`),
+  nie in einem Repo selbst.
 - **Quelle:** Das Spiel kommt immer aus den Releases von `devjosh8/mongo-party` (`GAME_REPO` in
   `updater.gd`). Nur `https`. Jedes Ziel einer Weiterleitung wird geprüft: erlaubt sind die
   Releases dieses Repos und GitHubs Ablage `*.githubusercontent.com`.
@@ -28,6 +28,7 @@ Port) und nur ans Spiel übergeben.
 
 | Risiko | Folge |
 |---|---|
+| Joshs GitHub-Konto wird übernommen | Der Angreifer könnte ein fremdes, gültig signiertes Spiel veröffentlichen. Schutz: Zwei-Faktor-Anmeldung. |
 | Joshs privater Schlüssel wird gestohlen **und** jemand kann in seinem Repo Releases anlegen | Fremdes Spiel könnte verteilt werden. Abhilfe: neuer Schlüssel, neuer Launcher für alle. |
 | Joshs privater Schlüssel geht verloren | Keine Updates mehr, bis alle einen neuen Launcher haben. Deshalb sichern. |
 | Das GitHub-Konto, aus dem der **Launcher** kommt, wird übernommen | Neue Downloads des Launchers wären betroffen, denn der Launcher selbst ist nicht signiert. Schutz: Zwei-Faktor-Anmeldung. |

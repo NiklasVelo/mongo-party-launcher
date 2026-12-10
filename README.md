@@ -40,8 +40,8 @@ Sicherheit und Restrisiken: [SECURITY.md](SECURITY.md).
 
 ## Spiel-Release: Dateien und Manifest
 
-Das Release-Skript im Spiel-Repo (`tools/release.sh`) legt ein Release mit dem Tag
-`v<version>` an, mit drei Dateien:
+Bei jedem Push auf `main` legt das Spiel-Repo (`tools/release.sh` im GitHub-Workflow) ein
+Release mit dem Tag `v<version>` an, mit drei Dateien:
 
 | Datei | Inhalt |
 |---|---|
@@ -81,7 +81,7 @@ Veröffentlicht wird automatisch: `.github/workflows/release.yml` baut bei jedem
 Einmalig nötig: Repository-Variable `LAUNCHER_PUBLIC_KEY` (Settings → Secrets and variables →
 Actions → Variables) mit dem **öffentlichen** Schlüssel. Josh gibt ihn im Spiel-Repo mit
 `tools/release.sh --public-key` aus. Ohne die Variable bricht der Workflow ab. Der private
-Schlüssel kommt nie zu GitHub.
+Schlüssel gehört nicht hierher, auch nicht als Secret.
 
 Lokal (Godot 4.7.2 mit Export-Vorlagen, `python3`, `openssl`):
 

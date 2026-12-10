@@ -7,7 +7,7 @@
 #   Name: LAUNCHER_PUBLIC_KEY
 #   Wert: der ÖFFENTLICHE Schlüssel als PEM. Josh gibt ihn im Spiel-Repo aus mit
 #         tools/release.sh --public-key
-#   (Der private Schlüssel kommt nie zu GitHub, auch nicht als Secret.)
+#   (Der private Schlüssel gehört nicht in dieses Repo, auch nicht als Secret.)
 name: Launcher-Release
 
 on:
