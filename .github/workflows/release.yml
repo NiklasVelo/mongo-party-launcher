@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$LAUNCHER_PUBLIC_KEY" > "$RUNNER_TEMP/public_key.pem"
-          openssl pkey -pubin -in "$RUNNER_TEMP/public_key.pem" -noout \
+          { ! grep -q "PRIVATE KEY" "$RUNNER_TEMP/public_key.pem" && openssl pkey -pubin -in "$RUNNER_TEMP/public_key.pem" -noout; } \
             || { echo "::error::LAUNCHER_PUBLIC_KEY ist kein öffentlicher Schlüssel im PEM-Format."; exit 1; }
 
       - name: Godot und Export-Vorlagen holen (Prüfsumme)

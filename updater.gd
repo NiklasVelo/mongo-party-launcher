@@ -16,7 +16,7 @@ signal progress_changed(done: int, total: int)
 ## GitHub-Repo (OWNER/NAME), aus dessen Releases das Spiel kommt. Fest eingebaut.
 const GAME_REPO := "devjosh8/mongo-party"
 ## Seite mit dem neuesten Launcher (der Launcher aktualisiert sich nicht selbst).
-const LAUNCHER_PAGE := "https://github.com/NiklasVelo/mongo-party-launcher/releases/latest"
+const LAUNCHER_PAGE := "https://github.com/devjosh8/mongo-party-launcher/releases/latest"
 
 const MANIFEST_FORMAT := 2
 const MANIFEST_FILE := "manifest.json"

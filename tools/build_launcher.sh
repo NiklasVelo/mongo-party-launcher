@@ -38,7 +38,8 @@ OUT="$ROOT/build"
 SRC="$OUT/src"
 mkdir -p "$OUT" && touch "$OUT/.gdignore"
 # Schlüssel zuerst prüfen, dann erst bauen. Ein privater Schlüssel wird hier abgelehnt.
-openssl pkey -pubin -in "$PUBLIC_KEY_FILE" -out "$OUT/public_key.pem.tmp" 2>/dev/null \
+# (Neues OpenSSL nimmt mit -pubin auch private Schlüssel an, daher die Prüfung mit grep.)
+{ ! grep -q "PRIVATE KEY" "$PUBLIC_KEY_FILE" && openssl pkey -pubin -in "$PUBLIC_KEY_FILE" -out "$OUT/public_key.pem.tmp" 2>/dev/null; } \
 	|| { rm -f "${OUT:?}/public_key.pem.tmp"; die "$PUBLIC_KEY_FILE ist kein öffentlicher Schlüssel (PEM, -----BEGIN PUBLIC KEY-----)."; }
 mv -f "$OUT/public_key.pem.tmp" "$OUT/public_key.pem"
 

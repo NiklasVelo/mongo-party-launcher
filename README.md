@@ -6,9 +6,9 @@ aktuell und startet es.
 
 ## Download
 
-**[Neueste Version auf der Releases-Seite](https://github.com/NiklasVelo/mongo-party-launcher/releases/latest)**
-(direkt: [Windows](https://github.com/NiklasVelo/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Windows.zip),
-[Linux](https://github.com/NiklasVelo/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Linux.zip)).
+**[Neueste Version auf der Releases-Seite](https://github.com/devjosh8/mongo-party-launcher/releases/latest)**
+(direkt: [Windows](https://github.com/devjosh8/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Windows.zip),
+[Linux](https://github.com/devjosh8/mongo-party-launcher/releases/download/latest/MongoPartyLauncher-Linux.zip)).
 Zip entpacken und starten. In den Release-Notizen steht der Fingerabdruck des eingebauten
 Prüfschlüssels.
 
