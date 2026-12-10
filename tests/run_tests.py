@@ -187,18 +187,14 @@ def online(gh):
     release(gh, "1.0.0")
     gh.log.clear()
     p.run()
-    check("Erstinstallation ohne Spielserver-Adresse", p.ok("installiert 1.0.0, neueste 1.0.0") and p.out.split("Spielargumente:")[1].split("\n")[0].strip() == "", p.out)
+    check("Erstinstallation", p.ok("installiert 1.0.0, neueste 1.0.0"), p.out)
     check("geladen über GitHub und dessen Ablage (Weiterleitungen)",
           any(x.startswith("github.com") and "latest/download/manifest.json" in x for x in gh.log)
           and any(x.startswith("release-assets.githubusercontent.com") and x.split("?")[0].endswith("MongoParty-1.0.0-linux.zip") for x in gh.log), gh.log)
     check("nur das Paket für dieses System geladen", not any("windows" in x for x in gh.log), gh.log)
     gh.log.clear()
-    p.run("--server", "203.0.113.5")
-    check("Adresse gilt fürs Spielen, kein unnötiger Download",
-          p.ok("installiert 1.0.0") and "Spielargumente: -- --address 203.0.113.5 --port 7777" in p.out and not any(".zip" in x for x in gh.log), p.out)
-    check("Spielserver-Adresse wird für Updates nie angefragt", not any("203.0.113" in x for x in gh.log), gh.log)
-    p.run("--server", "203.0.113.5:7000")
-    check("Port aus der Adresse geht ans Spiel", "--address 203.0.113.5 --port 7000" in p.out, p.out)
+    p.run()
+    check("kein unnötiger Download", p.ok("installiert 1.0.0") and not any(".zip" in x for x in gh.log), p.out)
 
     release(gh, "1.1.0")
     p.run()
@@ -294,26 +290,23 @@ def online(gh):
     gh.log.clear()
     q.run()
     check("alte Installation wechselt auf GitHub und aktualisiert", q.ok("installiert 1.2.0") and q.cfg("previous") == "1.0.0", q.out)
-    check("alte Adresse bleibt (Rechner; Web-Port entfällt), alter Server nie angefragt",
-          "--address 203.0.113.9 --port 7777" in q.out and q.cfg("address") == "203.0.113.9:8765" and not any("203.0" in x for x in gh.log), q.out)
+    check("alte Serveradresse stört nicht, alter Server nie angefragt",
+          "SCRIPT ERROR" not in q.out and not any("203.0" in x for x in gh.log), q.out)
     return p
 
 
 def user_interface(gh):
     release(gh, "1.3.0")
     u = Player("ui")
-    gh.log.clear()
+    # Einstellungen eines älteren Launchers mit Serveradresse: werden nicht mehr beachtet
+    with open(u.dir + "/launcher.cfg", "w") as f:
+        f.write('[server]\n\naddress="203.0.113.5:7000"\nplay_only=true\ngame_port=7777\n')
     r = sh(GODOT, "--headless", "--path", T + "/repo/build/src", "--script", ROOT + "/tests/ui_test.gd", env=u.env(), timeout=180)
     out = r.stdout + r.stderr
-    check("Regeln: Adressen, erlaubte Quellen, Versionen", "REGELN geprüft" in out and "FALSCH " not in out, out)
-    check("erster Start: Adressfeld sichtbar, aber nicht nötig", "START feld=true anzeige=Spielserver: nicht eingetragen" in out
-          and "OHNE-ADRESSE installiert=1.3.0 spielbar=true" in out, out)
+    check("Regeln: erlaubte Quellen, Versionen", "REGELN geprüft" in out and "FALSCH " not in out, out)
+    check("erster Start: installiert und spielbar", "START installiert=1.3.0 spielbar=true" in out, out)
     games = [x for x in out.split("\n") if x.startswith("SPIEL")]
-    check("Spiel startet ohne Adresse (keine Argumente)", games[:1] == ["SPIEL pid=true argumente=[]"], out)
-    check("falsche Adresse nicht gespeichert", "FALSCHE-ADRESSE gespeichert=''" in out, out)
-    check("Adresse speichern löst keine Update-Suche aus", "ADRESSE gespeichert='203.0.113.5:7000' busy=false neueste=1.3.0" in out
-          and sum("latest/download" in x for x in gh.log) == 1, out)
-    check("Spiel startet mit Adresse", games[1:2] == ["SPIEL pid=true argumente=[-- --address 203.0.113.5 --port 7000]"], out)
+    check("Spiel startet ohne Argumente, auch mit alter Serveradresse", games == ["SPIEL pid=true argumente=[]"], out)
     check("keine Skriptfehler in der Oberfläche", "SCRIPT ERROR" not in out and "ENDE" in out, out)
 
 

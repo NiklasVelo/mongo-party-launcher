@@ -19,15 +19,8 @@ Prüfschlüssels.
 2. Gibt es eine neuere Version, lädt er das Paket für Windows oder Linux aus demselben Release,
    prüft Größe und **SHA-256**, entpackt es und schaltet erst danach um. Die vorherige Version
    bleibt als Rückfall liegen.
-3. „Spielen“ startet das Spiel.
+3. „Spielen“ startet das Spiel. Die Adresse des Spielservers trägst du dort im Hauptmenü ein.
 4. Ohne Internet oder bei Fehlern lässt sich die installierte Version trotzdem starten.
-
-Die **Adresse des Spielservers** (IP oder Domain, optional mit Port, z. B. `203.0.113.5` oder
-`spiel.example.org:7777`) gilt nur fürs Spielen und ist freiwillig. Der Launcher gibt sie ans
-Spiel weiter (`-- --address HOST --port PORT`), damit sie im Hauptmenü schon eingetragen ist.
-Ohne Portangabe gilt der Port aus dem Manifest, sonst 7777. Installieren und aktualisieren geht
-auch ohne Adresse. Eine Adresse aus Launcher 1.0 bleibt erhalten; ein Port darin gehörte zum
-früheren Download-Server und entfällt.
 
 Ablage im Benutzerordner: Linux `~/.local/share/MongoPartyLauncher/`, Windows
 `%APPDATA%\MongoPartyLauncher\` (`launcher.cfg`, `versions/`, `downloads/`).
@@ -66,7 +59,7 @@ Release mit dem Tag `v<version>` an, mit drei Dateien:
 | `released` | Zeitpunkt (UTC, ISO 8601) |
 | `notes` | Änderungsnotizen (werden angezeigt) |
 | `min_launcher_version` | ältester Launcher, der dieses Release installieren darf |
-| `game_port` | UDP-Port des Spielservers (optional, sonst 7777) |
+| `game_port` | UDP-Port des Spielservers (optional, der Launcher nutzt ihn nicht) |
 | `platforms` | `linux` und `windows`, je `file` (Dateiname im Release), `size` (Bytes), `sha256` (hex), `executable` (Startdatei im Zip) |
 
 Neue optionale Felder sind jederzeit möglich. Wer ein Feld ändert oder entfernt, erhöht
@@ -99,8 +92,7 @@ GODOT=/pfad/zu/godot tests/run_tests.py
 
 Baut den Launcher und prüft ihn gegen ein nachgestelltes GitHub (`tests/fake_github.py`: HTTPS
 mit Wegwerf-Zertifikat, Weiterleitungen wie beim echten GitHub). Schalter des Launchers:
-`--auto-update` (ohne Fenster prüfen und installieren, Exit-Code 0/1), `--server ADRESSE`
-(Adresse des Spielservers speichern).
+`--auto-update` (ohne Fenster prüfen und installieren, Exit-Code 0/1).
 
 ## Aufbau
 

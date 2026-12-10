@@ -2,12 +2,9 @@ extends Control
 ## Oberfläche des Launchers: zeigt installierte und neueste Version, installiert Updates
 ## (Logik in updater.gd) und startet das Spiel als eigenen Prozess.
 ##
-## Updates kommen immer aus den GitHub-Releases des Spiels. Die Adresse des Spielservers
-## (IP oder Domain, optional mit Port) ist freiwillig und gilt nur fürs Spielen: Der
-## Launcher gibt sie beim Start ans Spiel weiter.
+## Updates kommen immer aus den GitHub-Releases des Spiels.
 ##
-## Schalter: --server ADRESSE setzt und speichert die Adresse des Spielservers.
-## --auto-update prüft ohne Fenster, installiert bei Bedarf und beendet sich
+## Schalter: --auto-update prüft ohne Fenster, installiert bei Bedarf und beendet sich
 ## (Exit-Code 0 = alles gut, 1 = Fehler).
 
 const Updater := preload("res://updater.gd")
@@ -29,10 +26,6 @@ var _update_button: Button
 var _retry_button: Button
 var _cancel_button: Button
 var _launcher_button: Button
-var _server_label: Label
-var _server_change_button: Button
-var _server_box: VBoxContainer
-var _server_edit: LineEdit
 var _busy := false
 
 
@@ -43,17 +36,9 @@ func _ready() -> void:
 	_updater.progress_changed.connect(_on_progress)
 	_build_ui()
 	get_window().title = "Mongo Party Launcher " + Updater.launcher_version()
-	var cmd_server := Updater._cmdline_value("server")
-	if not cmd_server.is_empty():
-		var error := _updater.set_server_address(cmd_server)
-		if not error.is_empty():
-			push_warning("--server: " + error)
-	_refresh_server()
 	if "--auto-update" in OS.get_cmdline_user_args():
 		_run_auto_update.call_deferred()
 	else:
-		if _updater.server_address().is_empty():
-			_show_server_input()
 		_check_for_updates.call_deferred()
 
 
@@ -119,7 +104,7 @@ func _on_play_pressed() -> void:
 
 
 func _run_auto_update() -> void:
-	print("Launcher %s, Spielserver: '%s', Quelle: %s" % [Updater.launcher_version(), _updater.server_address(), Updater.GAME_REPO])
+	print("Launcher %s, Quelle: %s" % [Updater.launcher_version(), Updater.GAME_REPO])
 	print("Installiert: '%s'" % _updater.installed_version())
 	var ok: bool = await _updater.check()
 	if ok and not _updater.required_launcher_version().is_empty():
@@ -128,43 +113,12 @@ func _run_auto_update() -> void:
 	if ok and _updater.update_available():
 		ok = await _updater.install()
 	if ok:
-		print("AUTO-UPDATE OK: installiert %s, neueste %s, ausführbar: %s, Spielargumente: %s" % [
+		print("AUTO-UPDATE OK: installiert %s, neueste %s, ausführbar: %s" % [
 				_updater.installed_version(), _updater.latest_version(),
-				ProjectSettings.globalize_path(_updater._executable_of(_updater.installed_version())),
-				" ".join(_updater.game_arguments())])
+				ProjectSettings.globalize_path(_updater._executable_of(_updater.installed_version()))])
 	else:
 		print("AUTO-UPDATE FEHLER: " + _updater.last_error)
 	get_tree().quit(0 if ok else 1)
-
-
-# --- Spielserver ---------------------------------------------------------------
-
-func _refresh_server() -> void:
-	var address := _updater.server_address()
-	_server_label.text = "Spielserver: " + (address if not address.is_empty() else "nicht eingetragen")
-
-
-func _show_server_input() -> void:
-	_server_box.visible = true
-	_server_change_button.visible = false
-	_server_edit.text = _updater.server_address()
-	_server_edit.grab_focus()
-
-
-func _hide_server_input() -> void:
-	_server_box.visible = false
-	_server_change_button.visible = true
-
-
-func _on_server_save() -> void:
-	var error := _updater.set_server_address(_server_edit.text)
-	if not error.is_empty():
-		_set_status(error, ERROR_COLOR)
-		return
-	_hide_server_input()
-	_refresh_server()
-	if not _busy:
-		_set_status("Spielserver gespeichert.", OK_COLOR)
 
 
 # --- Anzeige -------------------------------------------------------------------
@@ -249,45 +203,6 @@ func _build_ui() -> void:
 	versions.alignment = BoxContainer.ALIGNMENT_CENTER
 	versions.add_theme_constant_override("separation", 40)
 	box.add_child(versions)
-
-	var server_row := HBoxContainer.new()
-	server_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	server_row.add_theme_constant_override("separation", 12)
-	box.add_child(server_row)
-	_server_label = Label.new()
-	_server_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.95))
-	server_row.add_child(_server_label)
-	_server_change_button = Button.new()
-	_server_change_button.text = "Spielserver ändern"
-	_server_change_button.pressed.connect(_show_server_input)
-	server_row.add_child(_server_change_button)
-
-	_server_box = VBoxContainer.new()
-	_server_box.visible = false
-	box.add_child(_server_box)
-	var edit_row := HBoxContainer.new()
-	edit_row.add_theme_constant_override("separation", 8)
-	_server_box.add_child(edit_row)
-	_server_edit = LineEdit.new()
-	_server_edit.placeholder_text = "z. B. 203.0.113.5 oder spiel.example.org"
-	_server_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_server_edit.max_length = 253
-	_server_edit.text_submitted.connect(func(_t: String) -> void: _on_server_save())
-	edit_row.add_child(_server_edit)
-	var save := Button.new()
-	save.text = "Speichern"
-	save.pressed.connect(_on_server_save)
-	edit_row.add_child(save)
-	var close := Button.new()
-	close.text = "Später"
-	close.pressed.connect(_hide_server_input)
-	edit_row.add_child(close)
-	var hint := Label.new()
-	hint.text = "Adresse fürs Spielen; du bekommst sie von dem, der den Server betreibt. Du kannst sie auch später eintragen."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	_server_box.add_child(hint)
 
 	_installed_label = Label.new()
 	_latest_label = Label.new()
