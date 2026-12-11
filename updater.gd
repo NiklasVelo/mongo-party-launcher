@@ -31,6 +31,10 @@ const MANIFEST_MAX_BYTES := 256 * 1024
 const PACKAGE_MAX_BYTES := 1024 * 1024 * 1024
 ## GitHub leitet Downloads auf seine Ablage um (normal: 1 bis 2 Sprünge).
 const MAX_REDIRECTS := 5
+## Mozillas Zertifikate, falls im System welche fehlen (Herkunft: README.md, „Zertifikate“).
+const CA_BUNDLE := "res://assets/ca-bundle.crt"
+## Außerhalb dieser Jahre geht die Uhr des Rechners sicher falsch.
+const CLOCK_YEARS := [2026, 2040]
 
 ## Was dieser Updater lädt (self_updater.gd trägt hier den Launcher ein).
 var repo := GAME_REPO
@@ -45,6 +49,9 @@ var last_error := ""
 var unreachable := false
 ## Letztes check() fand ein Manifest, das einen neueren Launcher braucht.
 var manifest_too_new := false
+
+## Zuletzt half das Zertifikatspaket: gleich damit anfangen (gilt auch für self_updater.gd).
+static var _bundle_helped := false
 
 var _http: HTTPRequest
 var _cancelled := false
@@ -144,16 +151,22 @@ func _load_state() -> ConfigFile:
 ## Lädt url und folgt dabei Weiterleitungen, aber nur zu erlaubten Adressen.
 ## file leer = Antwort im Speicher ("body"). Ergebnis: error (leer = gut), code
 ## (letzter HTTP-Status), redirects (Zahl der Sprünge), body.
+## Scheitert die sichere Verbindung, folgt je Anfrage genau ein zweiter Versuch mit CA_BUNDLE
+## statt der Zertifikate des Systems (oder umgekehrt): Windows lädt manche Wurzelzertifikate
+## erst bei Bedarf nach, Godot sieht sie dann nicht. Geprüft wird das Zertifikat immer.
 func _fetch(url: String, file: String, max_bytes: int, timeout: float) -> Dictionary:
 	var answer := {"error": "", "code": 0, "redirects": 0, "body": PackedByteArray()}
 	_http.download_file = file
 	_http.body_size_limit = max_bytes
 	_http.timeout = timeout
+	var bundle := _bundle_helped
+	var retried := false
 	while true:
 		if not is_allowed_url(url, repo):
 			push_warning("Adresse nicht erlaubt: " + url.get_slice("?", 0))
 			answer["error"] = "GitHub hat auf eine unerwartete Adresse verwiesen. Aus Sicherheitsgründen wurde nichts geladen."
 			break
+		_http.set_tls_options(TLSOptions.client(load(CA_BUNDLE) as X509Certificate if bundle else null))
 		var err := _http.request(url)
 		if err != OK:
 			answer["error"] = "GitHub ist nicht erreichbar (%s)." % error_string(err)
@@ -162,6 +175,13 @@ func _fetch(url: String, file: String, max_bytes: int, timeout: float) -> Dictio
 		if _cancelled:
 			answer["error"] = "Download abgebrochen."
 			break
+		if result[0] == HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR and not retried:
+			retried = true
+			bundle = not bundle
+			continue
+		if result[1] > 0:
+			_bundle_helped = bundle
+			retried = false
 		answer["code"] = result[1]
 		if result[1] in [301, 302, 303, 307, 308]:
 			answer["redirects"] += 1
@@ -499,7 +519,7 @@ func _describe_http_result(result: int, code: int) -> String:
 		HTTPRequest.RESULT_CANT_RESOLVE, HTTPRequest.RESULT_CANT_CONNECT, HTTPRequest.RESULT_CONNECTION_ERROR:
 			return "Keine Verbindung zu GitHub. Bist du online?"
 		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
-			return "Sichere Verbindung zu GitHub fehlgeschlagen (Zertifikat)."
+			return _tls_help(int(Time.get_unix_time_from_system()))
 		HTTPRequest.RESULT_TIMEOUT:
 			return "GitHub antwortet nicht (Zeitüberschreitung)."
 		HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED:
@@ -507,6 +527,16 @@ func _describe_http_result(result: int, code: int) -> String:
 		HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN, HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR:
 			return "Die Datei konnte nicht gespeichert werden. Ist die Festplatte voll?"
 	return "Fehler beim Laden von GitHub (Code %d)." % result
+
+
+## Hilfe, wenn auch das Zertifikatspaket nichts nützt. now = Uhr des Rechners (Unix-Zeit, UTC).
+static func _tls_help(now: int) -> String:
+	var date := Time.get_datetime_dict_from_unix_time(now)
+	if date["year"] < CLOCK_YEARS[0] or date["year"] > CLOCK_YEARS[1]:
+		return "Keine sichere Verbindung zu GitHub: Die Uhr deines Rechners geht falsch (%02d.%02d.%d). Stelle Datum und Uhrzeit richtig und drücke „Erneut prüfen“." \
+				% [date["day"], date["month"], date["year"]]
+	return "Keine sichere Verbindung zu GitHub. Prüfe bitte: Stimmen Datum und Uhrzeit? Blockiert ein Virenscanner oder eine Firewall den Launcher? Sind alle %s installiert? Drücke danach „Erneut prüfen“." \
+			% ("Windows-Updates" if OS.get_name() == "Windows" else "Systemupdates")
 
 
 func _fail(message: String) -> bool:

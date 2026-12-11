@@ -26,6 +26,8 @@ class FakeGitHub:
         self.log = []           # alle Anfragen: "host pfad" bzw. "KLARTEXT ..."
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(cert, key)
+        self.bad_tls = {}       # host -> anderer ssl.SSLContext (Zertifikatsfehler)
+        self.connections = []   # host jeder Verbindung, auch der am Zertifikat gescheiterten
         outer = self
 
         class Handler(socketserver.BaseRequestHandler):
@@ -62,7 +64,8 @@ class FakeGitHub:
                 return
             host = first[1].rsplit(":", 1)[0]
             sock.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            with self.tls.wrap_socket(sock, server_side=True) as conn:
+            self.connections.append(host)
+            with self.bad_tls.get(host, self.tls).wrap_socket(sock, server_side=True) as conn:
                 while True:
                     line = self._head(conn).split("\r\n")[0].split(" ")
                     if len(line) < 2:

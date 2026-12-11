@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prüft den Launcher gegen ein nachgestelltes GitHub.   GODOT=/pfad/zu/godot tests/run_tests.py
 
-Gebaut und getestet wird eine Kopie des Repos mit drei Änderungen: dem Wegwerf-Zertifikat,
+Gebaut und getestet wird eine Kopie des Repos mit drei Änderungen: den Wegwerf-Zertifikaten,
 dem Proxy des nachgestellten GitHub und Störungen auf Wunsch beim Selbst-Update (HOOKS).
 Alles andere ist der echte Code.
 
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,16 @@ def make_keys():
         f.write("subjectAltName=DNS:github.com,DNS:release-assets.githubusercontent.com,DNS:evil.example.org")
     openssl("x509", "-req", "-days", "2", "-in", T + "/tls.csr", "-CA", T + "/ca.crt", "-CAkey", T + "/ca.key",
             "-CAcreateserial", "-extfile", T + "/san", "-out", T + "/tls.crt")
+    # Für certificates(): "paket" steckt nur im Zertifikatspaket des Launchers, "fremd" nirgends
+    for ca in ("paket", "fremd"):
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=CA " + ca,
+                "-keyout", "%s/ca-%s.key" % (T, ca), "-out", "%s/ca-%s.crt" % (T, ca))
+    with open(T + "/san-falsch", "w") as f:
+        f.write("subjectAltName=DNS:evil.example.org")
+    for name, ca, days, san in (("paket", "paket", "2", "san"), ("fremd", "fremd", "2", "san"),
+                                ("name", "paket", "2", "san-falsch"), ("abgelaufen", "paket", "-1", "san")):
+        openssl("x509", "-req", "-days", days, "-in", T + "/tls.csr", "-CA", "%s/ca-%s.crt" % (T, ca), "-CAkey",
+                "%s/ca-%s.key" % (T, ca), "-CAcreateserial", "-extfile", "%s/%s" % (T, san), "-out", "%s/tls-%s.crt" % (T, name))
 
 
 def envelope(data, key="key"):
@@ -183,7 +194,9 @@ def build(gh):
     patch(src + "/launcher.gd", "func _ready() -> void:\n", START_HOOK)
     patch(src + "/project.godot", "[rendering]",
           '[network]\n\ntls/certificate_bundle_override="res://test_ca.crt"\n\n[rendering]')
-    patch(src + "/export_presets.cfg", 'include_filter=""', 'include_filter="*.crt"')
+    patch(src + "/export_presets.cfg", 'include_filter="', 'include_filter="test_ca.crt, ')
+    with open(src + "/assets/ca-bundle.crt", "a", encoding="utf-8") as f:
+        f.write(read(T + "/ca-paket.crt"))
     tool = src + "/tools/build_launcher.sh"
     r = sh(tool, "--public-key", T + "/key.pem")
     check("privater Schlüssel beim Bauen abgelehnt", r.returncode != 0 and "kein öffentlicher Schlüssel" in r.stderr, r.stderr)
@@ -200,7 +213,11 @@ def build(gh):
     r = sh(sys.executable, ROOT + "/tools/icon_pruefen.py", src + "/build/windows/MongoPartyLauncher.exe", ROOT + "/icon.ico")
     check("Windows-Exe trägt das Icon", r.returncode == 0, r.stderr)
     with open(src + "/build/windows/MongoPartyLauncher.pck", "rb") as pck, open(ROOT + "/icon.ico", "rb") as ico:
-        check("Icon für Fenster und Taskleiste liegt im Pck", ico.read() in pck.read())
+        content = pck.read()
+        check("Icon für Fenster und Taskleiste liegt im Pck", ico.read() in content)
+    with open(T + "/L/MongoPartyLauncher.x86_64", "rb") as exe, open(src + "/assets/ca-bundle.crt", "rb") as crt:
+        bundle = crt.read()
+        check("Zertifikatspaket vollständig im Windows- und im Linux-Paket", bundle in content and bundle in exe.read())
     check("project.godot der Quelle bleibt ohne Schlüssel", "BEGIN" not in read(src + "/project.godot"))
 
 
@@ -504,6 +521,45 @@ def online(gh):
     return p
 
 
+def certificates(gh):
+    """Zertifikate: zweiter Versuch mit dem Paket des Launchers, mehr nicht."""
+    def context(name):
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain("%s/tls-%s.crt" % (T, name), T + "/tls.key")
+        return tls
+
+    def start(name, cert="", hosts=("github.com", "release-assets.githubusercontent.com")):
+        gh.bad_tls = {host: context(cert) for host in hosts} if cert else {}
+        gh.log.clear()
+        gh.connections.clear()
+        return Player("tls-" + name).run()
+
+    launcher_release(gh, "9.0.0")   # wird geladen und scheitert erst im Probelauf
+    release(gh, "1.0.0")
+
+    def loaded(p):
+        return p.ok("installiert 1.0.0") and "läuft auf diesem Rechner nicht" in p.out
+
+    p = start("normal")
+    once = list(gh.log)
+    check("Zertifikat normal: jede Anfrage nur einmal", loaded(p) and len(set(once)) == len(once)
+          and len(gh.connections) == len(once), p.out + "\n".join(gh.connections))
+    p = start("paket", "paket")
+    check("Zertifikat nur im Paket: Launcher und Spiel geladen, genau eine Verbindung mehr", loaded(p) and gh.log == once
+          and gh.connections[:2] == ["github.com"] * 2 and len(gh.connections) == len(once) + 1, p.out + "\n".join(gh.connections))
+    p = start("umleitung", "paket", ["release-assets.githubusercontent.com"])
+    check("  ebenso, wenn jede Seite andere Zertifikate braucht", loaded(p) and gh.log == once
+          and len(once) < len(gh.connections) <= 2 * len(once), p.out + "\n".join(gh.connections))
+    for cert, text in (("fremd", "steckt nirgends"), ("name", "für einen anderen Namen"), ("abgelaufen", "abgelaufen")):
+        p = start(cert, cert)
+        check("Zertifikat %s: Meldung, kein Download, je ein zweiter Versuch" % text,
+              p.error("Keine sichere Verbindung zu GitHub. Prüfe bitte: Stimmen Datum und Uhrzeit?", "")
+              and not gh.log and gh.connections == ["github.com"] * 4, p.out + "\n".join(gh.log + gh.connections))
+    gh.bad_tls = {}
+    gh.launcher = {}
+    check("  danach wieder alles gut", p.run().ok("installiert 1.0.0"), p.out)
+
+
 def user_interface(gh):
     release(gh, "1.3.0")
     u = Player("ui")
@@ -529,6 +585,7 @@ def main():
     build(gh)
     player = online(gh)
     launcher_refused(gh)
+    certificates(gh)
     user_interface(gh)
     gh.stop()
     check("offline: Meldung, installierte Version bleibt", player.run().error("Keine Verbindung zu GitHub", "1.2.0"), player.out)

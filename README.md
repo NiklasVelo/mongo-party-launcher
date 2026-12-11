@@ -23,7 +23,9 @@ Prüfschlüssels.
    prüft Größe und **SHA-256**, entpackt es und schaltet erst danach um. Die vorherige Version
    bleibt als Rückfall liegen.
 4. „Spielen“ startet das Spiel. Die Adresse des Spielservers trägst du dort im Hauptmenü ein.
-5. Ohne Internet oder bei Fehlern lässt sich die installierte Version trotzdem starten.
+5. Fehlen im System Zertifikate für die sichere Verbindung zu GitHub, nimmt er sein eigenes
+   Zertifikatspaket.
+6. Ohne Internet oder bei Fehlern lässt sich die installierte Version trotzdem starten.
 
 Ablage im Benutzerordner: Linux `~/.local/share/MongoPartyLauncher/`, Windows
 `%APPDATA%\MongoPartyLauncher\` (`launcher.cfg`, `versions/`, `downloads/`,
@@ -132,9 +134,18 @@ Launcher durch eine neuere Version (`tests/selbst_update.py`), auch mit Abbruch 
 | `tools/` | Bauen (`build_launcher.sh`, `launcher_helper.py`), Launcher-Manifest signieren (`sign_launcher.sh`), Icon der Windows-Exe prüfen (`icon_pruefen.py`) |
 | `icon.svg`, `icon.ico` | Icon, dieselben Dateien wie im Spiel-Repo (dort bauen und hierher kopieren) |
 | `tests/` | Prüfungen |
-| `assets/` | Schrift Luckiest Guy (Apache-2.0), Hintergrundbild |
+| `assets/` | Schrift Luckiest Guy (Apache-2.0), Hintergrundbild, Zertifikatspaket |
+
+### Zertifikate
+
+`assets/ca-bundle.crt` sind die Wurzelzertifikate von Mozilla, unverändert aus
+[bagder/ca-bundle](https://github.com/bagder/ca-bundle/tree/d6e39fface9f90823ad6e0f236c6684280cc42b9)
+(Commit `d6e39ff`, Stand 9.12.2026, dieselbe Quelle wie bei Godot). Godot hat zwar selbst so ein
+Paket, nimmt es aber nur, wenn das System gar keine Zertifikate hat, und gibt es Skripten nicht
+heraus. Erneuern: Datei ersetzen und hier Commit und Stand nachtragen.
 
 ## Lizenz
 
 [MIT](LICENSE), Copyright Josh (devjosh8) und Niklas Mennigen. Die Schrift Luckiest Guy steht
-unter Apache-2.0 (`assets/LuckiestGuy-LICENSE.txt`).
+unter Apache-2.0 (`assets/LuckiestGuy-LICENSE.txt`), das Zertifikatspaket `assets/ca-bundle.crt`
+unter [MPL 2.0](https://mozilla.org/MPL/2.0/).

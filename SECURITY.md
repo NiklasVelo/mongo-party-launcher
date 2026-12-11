@@ -14,6 +14,11 @@ Quelle, sondern nur der **Unterschrift** des Herausgebers (Josh).
   `updater.gd`). Nur `https`. Jedes Ziel einer Weiterleitung wird geprüft: erlaubt sind die
   Releases dieses Repos und GitHubs Ablage `*.githubusercontent.com`. Der Launcher selbst kommt
   genauso nur aus den Releases von `devjosh8/mongo-party-launcher`.
+- **Verbindung:** Zertifikat und Servername werden immer geprüft, zuerst mit den Zertifikaten des
+  Systems. Nur wenn das scheitert, folgt ein einziger zweiter Versuch mit Mozillas Zertifikaten
+  (`assets/ca-bundle.crt`; half er, in dieser Sitzung zuerst). Scheitert auch der, wird nichts
+  geladen. Eine Wurzel, die jemand nur im eigenen System gesperrt hat, gilt mit dem Paket wieder;
+  die Unterschrift schützt weiter.
 - **Zweck:** Das Manifest sagt, wofür es gilt (`game`). Ein Spiel-Manifest geht nie als
   Launcher-Update durch und umgekehrt.
 - **Paket:** Das Manifest nennt nur einen Dateinamen; geladen wird er aus dem Release
