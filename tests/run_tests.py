@@ -144,6 +144,10 @@ def build(gh):
     os.chmod(T + "/L/MongoPartyLauncher.x86_64", 0o755)
     with zipfile.ZipFile(zips[1]) as z:
         check("Windows-Zip: Exe und Pck", sorted(map(os.path.basename, z.namelist())) == ["MongoPartyLauncher.exe", "MongoPartyLauncher.pck"])
+    r = sh(sys.executable, ROOT + "/tools/icon_pruefen.py", src + "/build/windows/MongoPartyLauncher.exe", ROOT + "/icon.ico")
+    check("Windows-Exe trägt das Icon", r.returncode == 0, r.stderr)
+    with open(src + "/build/windows/MongoPartyLauncher.pck", "rb") as pck, open(ROOT + "/icon.ico", "rb") as ico:
+        check("Icon für Fenster und Taskleiste liegt im Pck", ico.read() in pck.read())
     check("project.godot der Quelle bleibt ohne Schlüssel", "BEGIN" not in read(src + "/project.godot"))
 
 

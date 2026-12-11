@@ -100,7 +100,8 @@ mit Wegwerf-Zertifikat, Weiterleitungen wie beim echten GitHub). Schalter des La
 |---|---|
 | `updater.gd` | Logik: Manifest laden und prüfen, Download, Entpacken, Umschalten, Start |
 | `launcher.gd` | Oberfläche (aus Code gebaut) |
-| `tools/` | Bauen (`build_launcher.sh`, `launcher_helper.py`) |
+| `tools/` | Bauen (`build_launcher.sh`, `launcher_helper.py`), Icon der Windows-Exe prüfen (`icon_pruefen.py`) |
+| `icon.svg`, `icon.ico` | Icon, dieselben Dateien wie im Spiel-Repo (dort bauen und hierher kopieren) |
 | `tests/` | Prüfungen |
 | `assets/` | Schrift Luckiest Guy (Apache-2.0), Hintergrundbild |
 
