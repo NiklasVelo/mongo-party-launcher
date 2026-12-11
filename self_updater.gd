@@ -308,10 +308,18 @@ func _lock() -> bool:
 	if err != OK and DirAccess.dir_exists_absolute(_work_dir):
 		return _fail("Ein anderer Launcher aktualisiert sich gerade.")
 	_has_lock = err == OK
-	if not _has_lock or not _beat():
+	if not _has_lock or not _beat() or not _can_write_files():
 		_unlock()
 		return _fail("Der Ordner des Launchers ist schreibgeschützt.")
 	return true
+
+
+## Darf der Launcher Dateien neben sich anlegen und löschen? Unter Windows ist das ein eigenes
+## Recht: Einen Unterordner anlegen zu dürfen (_lock) heißt noch nichts. Heißt die Probe wie eine
+## Sicherung, räumt _remove_backups() sie nach einem Absturz mit weg.
+func _can_write_files() -> bool:
+	var probe := _exe.get_basename() + ".probe" + BACKUP + ".tmp"
+	return _write_line(probe, "") and DirAccess.remove_absolute(probe) == OK
 
 
 func _beat() -> bool:

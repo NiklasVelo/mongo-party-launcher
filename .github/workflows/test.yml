@@ -60,6 +60,8 @@ jobs:
         with:
           name: selbst-update-test
           path: ${{ runner.temp }}/selbst-update
+      # Nicht über bash: Das gibt unter Windows Sonderrechte weiter, mit denen gesperrte Ordner
+      # nicht richtig gesperrt sind. Spieler haben die nicht.
       - name: Selbst-Update unter Windows
-        shell: bash
-        run: python tests/selbst_update.py "$RUNNER_TEMP/selbst-update"
+        shell: pwsh
+        run: python tests/selbst_update.py "$env:RUNNER_TEMP/selbst-update"

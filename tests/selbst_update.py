@@ -143,9 +143,10 @@ def stop_all(name):
     return killed
 
 
-def read_only(folder, on):
+def read_only(folder, on, rights="WD,AD"):
+    """Sperrt den Ordner. rights (nur Windows): WD = keine neuen Dateien, AD = keine neuen Ordner."""
     if WINDOWS:
-        subprocess.run(["icacls", folder, "/deny" if on else "/remove:d", "*S-1-1-0" + (":(WD,AD)" if on else "")],
+        subprocess.run(["icacls", folder, "/deny" if on else "/remove:d", "*S-1-1-0" + (":(%s)" % rights if on else "")],
                        check=True, capture_output=True)
     else:
         os.chmod(folder, 0o555 if on else 0o755)
@@ -258,12 +259,25 @@ def scenarios(package, base, gh, check):
         check("  keine Schleife: kein neuer Versuch", p.code == 0 and not loaded() and p.version(versions) == old, p.detail())
 
     # --- Ordner und zweiter Launcher ----------------------------------------------------
-    p = install("gesperrt")
-    read_only(p.dir, True)
+    def refused(p):
+        return p.code == 0 and "Der Ordner des Launchers ist schreibgeschützt" in p.out and not loaded() \
+            and p.version(versions) == old and p.clean() and p.game()
+
+    for rights in ["WD,AD", "WD"] if WINDOWS else ["WD,AD"]:
+        p = install("gesperrt " + rights.replace(",", " "))
+        read_only(p.dir, True, rights)
+        p.run()
+        read_only(p.dir, False)
+        check("schreibgeschützter Ordner%s: nichts geladen, Spiel geht" % (" (nur Dateien)" if rights == "WD" else ""),
+              refused(p), p.detail())
+
+    # Unterordner gehen, Dateien nicht, auf jedem System: Wo die Probedatei hin soll, liegt ein Ordner.
+    p = install("nur-ordner")
+    blocked = os.path.splitext(p.exe)[0] + ".probe.alt.tmp"
+    os.mkdir(blocked)
     p.run()
-    read_only(p.dir, False)
-    check("schreibgeschützter Ordner: nichts geladen, Spiel geht",
-          p.code == 0 and not loaded() and p.version(versions) == old and p.clean() and p.game(), p.detail())
+    os.rmdir(blocked)
+    check("Ordner anlegen geht, Dateien nicht: nichts geladen, Spiel geht", refused(p), p.detail())
 
     p = install("sperre")
     os.mkdir(p.dir + "/.launcher-update")
