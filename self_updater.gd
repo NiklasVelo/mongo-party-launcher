@@ -112,9 +112,13 @@ func _replace(retry: bool) -> bool:
 	status_changed.emit("Prüfe Launcher %s ..." % version)
 	var pid := OS.create_process(staged.path_join(exe), ["--headless", "--", "--selbsttest=" + version])
 	ok = pid > 0 and await _wait_for(func() -> bool: return not OS.is_process_running(pid))
-	if pid > 0 and not ok:
+	var code := OS.get_process_exit_code(pid) if ok else -1
+	# Windows: Godot hält den beendeten Probelauf offen, bis kill() ihn loslässt. Solange kann
+	# seine Exe gesperrt sein. (Unter Linux nie: Die Prozess-ID kann schon neu vergeben sein.)
+	if pid > 0 and (not ok or OS.get_name() == "Windows"):
 		OS.kill(pid)
-	if not ok or OS.get_process_exit_code(pid) != 0:
+	if code != 0:
+		push_warning("Probelauf: Prozess %d, Exit-Code %d" % [pid, code])
 		return _fail("Der neue Launcher %s läuft auf diesem Rechner nicht. Der bisherige bleibt." % version)
 
 	# Neue Datei -> Ziel, die Startdatei zuletzt. Hat der Spieler den Launcher umbenannt,
@@ -170,7 +174,8 @@ func _roll_back(paths: Array) -> void:
 		_remove_backups()
 		return
 	if _exe_is_locked() and FileAccess.file_exists(_exe):
-		DirAccess.remove_absolute(_exe)
+		# Die gescheiterte neue Exe ist oft noch kurz gesperrt: Löschen geht dann nicht, Umbenennen schon.
+		_move(_exe, _work_dir.path_join("verworfen"))
 	var ok := true
 	for path: String in paths:
 		if path != _exe and FileAccess.file_exists(_backup_of(path)):
@@ -190,6 +195,7 @@ static func _move(from: String, to: String) -> bool:
 		if DirAccess.rename_absolute(from, to) == OK:
 			return true
 		OS.delay_msec(100)
+	push_warning("Umbenennen fehlgeschlagen: %s -> %s" % [from, to])
 	return false
 
 
@@ -197,6 +203,7 @@ static func _move(from: String, to: String) -> bool:
 static func _copy(from: String, to: String) -> bool:
 	if DirAccess.copy_absolute(from, to) != OK or FileAccess.get_sha256(from) != FileAccess.get_sha256(to):
 		DirAccess.remove_absolute(to)
+		push_warning("Kopieren fehlgeschlagen: %s -> %s" % [from, to])
 		return false
 	_make_executable(to)
 	return true
@@ -313,9 +320,16 @@ func _beat() -> bool:
 
 
 func _unlock() -> void:
-	if _has_lock:
-		_has_lock = false
+	if not _has_lock:
+		return
+	_has_lock = false
+	# Eine eben beendete Exe gibt Windows manchmal erst nach einem Augenblick frei.
+	for attempt in 20:
 		_remove_tree(_work_dir)
+		if not DirAccess.dir_exists_absolute(_work_dir):
+			return
+		OS.delay_msec(100)
+	push_warning("Reste bleiben bis zum nächsten Start: " + _work_dir)
 
 
 static func _read_line(path: String) -> String:

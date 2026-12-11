@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,7 +57,7 @@ class Install:
         self.port = port
         with open(self.user + "/launcher.cfg", "w") as f:
             f.write('[eigenes]\n\nwert="bleibt"\n')
-        self.out, self.code = "", None
+        self.out, self.code, self.tries = "", None, []
 
     def command(self, *args, exe=None):
         return [exe or self.exe, "--headless", "--", *args]
@@ -70,14 +71,20 @@ class Install:
         try:
             r = subprocess.run(self.command("--auto-update", exe=exe), env=self.env(**env), capture_output=True, timeout=180)
             self.code, self.out = r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
-        except subprocess.TimeoutExpired as e:
-            self.code, self.out = "Zeit abgelaufen", str(e)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            self.code, self.out = "kein Ergebnis", repr(e)
         return self
 
     def version(self, versions, exe=None):
         """Welche Version ist die Startdatei wirklich? Leer = sie startet nicht."""
+        self.tries = []
         for v in versions:
-            if subprocess.run(self.command("--selbsttest=" + v, exe=exe), env=self.env(), capture_output=True, timeout=60).returncode == 0:
+            try:
+                code = subprocess.run(self.command("--selbsttest=" + v, exe=exe), env=self.env(), capture_output=True, timeout=60).returncode
+            except (subprocess.TimeoutExpired, OSError) as e:
+                code = repr(e)
+            self.tries.append((v, code))
+            if code == 0:
                 return v
         return ""
 
@@ -102,9 +109,14 @@ class Install:
         logs = ""
         folder = os.path.join(self.user, "logs")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
-                logs += "\n[%s]\n%s" % (name, f.read())
-        return "Exit-Code %s\n%s\n%s%s" % (self.code, sorted(os.listdir(self.dir)), self.out, logs)
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+                    logs += "\n[%s]\n%s" % (name, f.read())
+            except OSError as e:
+                logs += "\n[%s] %r" % (name, e)
+        files = [os.path.relpath(os.path.join(d, n), self.dir) for d, _, names in os.walk(self.dir) for n in names]
+        return "Exit-Code %s, Selbsttests %s, Spiel da: %s\nDateien: %s\n%s%s" % (
+            self.code, self.tries, self.game(), sorted(files), self.out, logs)
 
 
 def wait(condition, seconds=40):
@@ -280,6 +292,18 @@ def scenarios(package, base, gh, check):
         check("neue Startdatei ausführbar", os.stat(p.exe).st_mode & stat.S_IXUSR)
 
 
+def annotate(title, text):
+    """Fehler als GitHub-Annotation: Die ist öffentlich lesbar, das Protokoll nur angemeldet."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        lines = [x for x in str(text).split("\n") if x.strip() and not x.startswith("Godot Engine")]
+        text = "\n".join(lines)
+        if len(text) > 3500:
+            text = text[:1200] + "\n[...]\n" + text[-2300:]
+        for a, b in (("%", "%25"), ("\r", ""), ("\n", "%0A")):
+            text, title = text.replace(a, b), title.replace(a, b)
+        print("::error title=%s::%s" % (title.replace(":", "%3A").replace(",", "%2C"), text), flush=True)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     failed = []
@@ -289,7 +313,17 @@ def main():
         if not ok:
             failed.append(name)
             print("      " + str(detail).strip().replace("\n", "\n      "))
-    run(sys.argv[1], check)
+            # GitHub zeigt höchstens zehn Annotationen je Schritt; zwei bleiben für den Schluss frei.
+            if len(failed) <= 8:
+                annotate(name, detail)
+    try:
+        run(sys.argv[1], check)
+    except Exception:
+        traceback.print_exc()
+        failed.append("Test abgebrochen")
+        annotate("Test abgebrochen", traceback.format_exc())
+    if failed:
+        annotate("%d Prüfungen fehlgeschlagen" % len(failed), "\n".join(failed))
     print("\nERGEBNIS: %d fehlgeschlagen" % len(failed))
     return 1 if failed else 0
 

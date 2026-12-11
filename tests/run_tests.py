@@ -309,6 +309,9 @@ def two_files(folder):
     patch(src + "/tools/build_launcher.sh", '-Linux.zip" "$OUT/linux/MongoPartyLauncher.x86_64"',
           '-Linux.zip" "$OUT/linux/MongoPartyLauncher.x86_64" "$OUT/linux/MongoPartyLauncher.pck"')
     patch(src + "/self_updater.gd", 'return OS.get_name() == "Windows"', "return true")
+    # Windows kann eine Exe, die eben noch lief, nicht löschen und damit auch nicht ersetzen.
+    patch(src + "/self_updater.gd", "	for attempt in 10:\n",
+          '	if to.ends_with("Launcher.x86_64") and FileAccess.file_exists(to):\n		return false\n	for attempt in 10:\n')
     r = sh(src + "/tools/build_launcher.sh", "--public-key", T + "/pub.pem")
     check("Launcher mit getrennter Pck gebaut", r.returncode == 0, r.stdout + r.stderr)
     package(folder)
