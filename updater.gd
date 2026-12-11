@@ -6,7 +6,7 @@ extends Node
 ##
 ## Ablage im Benutzerdatenordner (Linux ~/.local/share/MongoPartyLauncher,
 ## Windows %APPDATA%\MongoPartyLauncher):
-##   launcher.cfg            Serveradresse, installierte und vorherige Version, Startdatei
+##   launcher.cfg            installierte und vorherige Version, Startdatei
 ##   versions/<version>/     entpacktes Spiel
 ##   downloads/              halb fertige Downloads (werden aufgeräumt)
 
@@ -29,7 +29,6 @@ const MANIFEST_MAX_BYTES := 256 * 1024
 const PACKAGE_MAX_BYTES := 1024 * 1024 * 1024
 ## GitHub leitet Downloads auf seine Ablage um (normal: 1 bis 2 Sprünge).
 const MAX_REDIRECTS := 5
-const DEFAULT_GAME_PORT := 7777
 
 ## Ergebnis von check(): Manifest-Inhalt (Dictionary) oder leer.
 var manifest: Dictionary = {}
@@ -84,105 +83,6 @@ static func is_allowed_url(url: String) -> bool:
 	var storage := RegEx.create_from_string(
 			"^https://[a-z0-9-]+\\.githubusercontent\\.com/[A-Za-z0-9._~%/-]+$")
 	return release.search(parts[0]) != null or storage.search(parts[0]) != null
-
-
-# --- Adresse des Spielservers --------------------------------------------------
-# Trägt der Spieler ein, gilt nur fürs Spielen. Updates kommen immer von GitHub.
-
-## Gespeicherte Adresse ("host" oder "host:port"), leer = keine.
-func server_address() -> String:
-	var state := _load_state()
-	var address := str(state.get_value("server", "address", ""))
-	if address.is_empty() or state.get_value("server", "play_only", false):
-		return address
-	# Von Launcher 1.0 gespeichert: Dort war es die Adresse des Download-Servers. Der
-	# Rechner stimmt weiter, ein Port darin meinte aber die Downloads, nicht das Spiel.
-	var parsed := parse_server_address(address)
-	return "" if parsed.has("error") else _join_host(parsed["host"], -1)
-
-
-## Prüft und speichert eine neue Adresse. Leerer String = in Ordnung,
-## sonst eine Fehlermeldung für den Spieler.
-func set_server_address(text: String) -> String:
-	var parsed := parse_server_address(text)
-	if parsed.has("error"):
-		return str(parsed["error"])
-	var state := _load_state()
-	state.set_value("server", "address", _join_host(parsed["host"], parsed["port"]))
-	state.set_value("server", "play_only", true)
-	state.save(STATE_PATH)
-	return ""
-
-
-static func _join_host(host: String, port: int) -> String:
-	var text := ("[%s]" % host) if ":" in host else host
-	return text if port < 0 else "%s:%d" % [text, port]
-
-
-## Zerlegt eine Eingabe wie "203.0.113.5", "spiel.example.org:7777" oder
-## "[2001:db8::1]" in host und port (-1 = keiner angegeben). Bei einer Web-Adresse
-## (http://...) zählt nur der Rechnername.
-static func parse_server_address(text: String) -> Dictionary:
-	var rest := text.strip_edges()
-	if rest.is_empty():
-		return {"error": "Bitte die Adresse des Spielservers eingeben (IP oder Domain)."}
-	if rest.length() > 253 or " " in rest:
-		return {"error": "Die Serveradresse ist ungültig."}
-	var is_web := false
-	if "://" in rest:
-		var scheme := rest.get_slice("://", 0).to_lower()
-		if scheme != "http" and scheme != "https":
-			return {"error": "Bitte nur die IP oder Domain eingeben."}
-		is_web = true
-		rest = rest.substr(scheme.length() + 3)
-	rest = rest.get_slice("/", 0)
-	var host := rest
-	var port_text := ""
-	if rest.begins_with("["):
-		# IPv6 in Klammern, optional mit Port: [2001:db8::1]:7777
-		var close := rest.find("]")
-		if close < 0:
-			return {"error": "Die Serveradresse ist ungültig."}
-		host = rest.substr(1, close - 1)
-		var after := rest.substr(close + 1)
-		if not host.is_valid_ip_address() or not (after.is_empty() or after.begins_with(":")):
-			return {"error": "Die Serveradresse ist ungültig."}
-		port_text = after.substr(1) if after.length() > 1 else ""
-		if after == ":":
-			return {"error": "Der Port ist ungültig."}
-	else:
-		if rest.count(":") > 1:
-			return {"error": "IPv6-Adressen bitte in eckigen Klammern angeben, z. B. [2001:db8::1]."}
-		if ":" in rest:
-			host = rest.get_slice(":", 0)
-			port_text = rest.get_slice(":", 1)
-			if port_text.is_empty():
-				return {"error": "Der Port ist ungültig."}
-		var regex := RegEx.create_from_string("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
-		if regex.search(host) == null:
-			return {"error": "Die Serveradresse ist ungültig. Beispiel: 203.0.113.5 oder spiel.example.org"}
-	var port := -1
-	if not port_text.is_empty():
-		if not port_text.is_valid_int():
-			return {"error": "Der Port ist ungültig."}
-		port = port_text.to_int()
-		if port < 1 or port > 65535:
-			return {"error": "Der Port muss zwischen 1 und 65535 liegen."}
-	return {"host": host, "port": -1 if is_web else port}
-
-
-func game_server_host() -> String:
-	return str(parse_server_address(server_address()).get("host", ""))
-
-
-## Port aus der Adresse, sonst aus dem signierten Manifest (game_port), sonst 7777.
-func game_server_port() -> int:
-	var port := int(parse_server_address(server_address()).get("port", -1))
-	if port < 1:
-		port = int(manifest.get("game_port", 0))
-	if port < 1 or port > 65535:
-		port = int(_load_state().get_value("server", "game_port", DEFAULT_GAME_PORT))
-	return port
 
 
 ## Öffentlicher Schlüssel (PEM), beim Bauen eingetragen (tools/build_launcher.sh).
@@ -332,12 +232,6 @@ func _parse_signed_manifest(text: String) -> bool:
 			or not _is_plain_file_name(str(entry.get("executable", ""))):
 		return _fail("Die Update-Informationen sind beschädigt.")
 	manifest = m
-	# Spielport merken, damit "Spielen" auch offline die richtige Adresse übergibt.
-	var game_port := int(m.get("game_port", 0))
-	if game_port >= 1 and game_port <= 65535:
-		var state := _load_state()
-		state.set_value("server", "game_port", game_port)
-		state.save(STATE_PATH)
 	return true
 
 
@@ -521,21 +415,12 @@ func launch() -> int:
 		if version.is_empty():
 			continue
 		var exe := ProjectSettings.globalize_path(_executable_of(version))
-		var pid := OS.create_process(exe, game_arguments())
+		var pid := OS.create_process(exe, PackedStringArray())
 		if pid > 0:
 			return pid
 		push_warning("Start fehlgeschlagen: " + exe)
 	last_error = "Das Spiel konnte nicht gestartet werden. Lass den Launcher die Version neu herunterladen."
 	return -1
-
-
-## Startargumente fürs Spiel: Das Hauptmenü übernimmt Serveradresse und Port
-## (--address, --port), damit niemand die Adresse zweimal eintippen muss.
-func game_arguments() -> PackedStringArray:
-	var host := game_server_host()
-	if host.is_empty():
-		return PackedStringArray()
-	return PackedStringArray(["--", "--address", host, "--port", str(game_server_port())])
 
 
 # --- Hilfsfunktionen -----------------------------------------------------------
@@ -595,13 +480,3 @@ func _fail(message: String) -> bool:
 	last_error = message
 	push_warning(message)
 	return false
-
-
-static func _cmdline_value(key: String) -> String:
-	var args := OS.get_cmdline_user_args()
-	for i in args.size():
-		if args[i] == "--" + key and i + 1 < args.size():
-			return args[i + 1]
-		if args[i].begins_with("--" + key + "="):
-			return args[i].substr(args[i].find("=") + 1)
-	return ""

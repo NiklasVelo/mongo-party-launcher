@@ -21,9 +21,6 @@ Quelle, sondern nur der **Unterschrift** des Herausgebers (Josh).
 - **Ausfall:** Ist GitHub nicht erreichbar, drosselt oder fehlt etwas, bleibt die installierte
   Version spielbar.
 
-Die Adresse des Spielservers hat mit Updates nichts zu tun. Sie wird geprüft (IP oder Domain,
-Port) und nur ans Spiel übergeben.
-
 ## Restrisiken
 
 | Risiko | Folge |

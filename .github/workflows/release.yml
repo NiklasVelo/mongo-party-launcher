@@ -76,7 +76,7 @@ jobs:
           FINGERPRINT="$(openssl pkey -pubin -in build/public_key.pem -outform DER | openssl dgst -sha256 | sed 's/.*= //')"
           NOTES="Mongo Party Launcher $VERSION, gebaut aus ${GITHUB_SHA::7}.
 
-          Zip herunterladen, entpacken, starten (Windows: MongoPartyLauncher.exe, Linux: MongoPartyLauncher.x86_64). Das Spiel installiert der Launcher selbst. Zum Mitspielen die Adresse des Spielservers eintragen.
+          Zip herunterladen, entpacken, starten (Windows: MongoPartyLauncher.exe, Linux: MongoPartyLauncher.x86_64). Das Spiel installiert der Launcher selbst. Die Adresse des Spielservers trägst du im Hauptmenü des Spiels ein.
 
           SHA-256 des eingebauten öffentlichen Schlüssels: $FINGERPRINT"
           # Tag "latest" auf diesen Commit setzen (nur der Workflow tut das).
