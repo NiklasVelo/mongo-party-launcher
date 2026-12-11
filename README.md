@@ -14,20 +14,35 @@ Prüfschlüssels.
 
 ## Was er tut
 
-1. Er lädt `manifest.json` aus dem neuesten Release des Spiels und prüft die **Signatur** mit
+1. Er sieht zuerst nach einem neueren **Launcher**. Gibt es einen, lädt und prüft er ihn wie das
+   Spiel (Schritte 2 und 3), ersetzt sich selbst und startet neu. Klappt das nicht, sagt er
+   kurz warum und macht mit dem Spiel weiter.
+2. Er lädt `manifest.json` aus dem neuesten Release des Spiels und prüft die **Signatur** mit
    dem eingebauten öffentlichen Schlüssel.
-2. Gibt es eine neuere Version, lädt er das Paket für Windows oder Linux aus demselben Release,
+3. Gibt es eine neuere Version, lädt er das Paket für Windows oder Linux aus demselben Release,
    prüft Größe und **SHA-256**, entpackt es und schaltet erst danach um. Die vorherige Version
    bleibt als Rückfall liegen.
-3. „Spielen“ startet das Spiel. Die Adresse des Spielservers trägst du dort im Hauptmenü ein.
-4. Ohne Internet oder bei Fehlern lässt sich die installierte Version trotzdem starten.
+4. „Spielen“ startet das Spiel. Die Adresse des Spielservers trägst du dort im Hauptmenü ein.
+5. Ohne Internet oder bei Fehlern lässt sich die installierte Version trotzdem starten.
 
 Ablage im Benutzerordner: Linux `~/.local/share/MongoPartyLauncher/`, Windows
-`%APPDATA%\MongoPartyLauncher\` (`launcher.cfg`, `versions/`, `downloads/`).
+`%APPDATA%\MongoPartyLauncher\` (`launcher.cfg`, `versions/`, `downloads/`,
+`launcher_start`, `launcher_versuch`).
 
-Der Launcher aktualisiert sich **nicht selbst**. Braucht ein Spiel-Release einen neueren
-Launcher, steht im Manifest `min_launcher_version`; alte Launcher zeigen dann „Dein Launcher ist
-zu alt“ und einen Knopf zur Releases-Seite.
+Braucht ein Spiel-Release einen neueren Launcher, steht im Manifest `min_launcher_version`.
+Normalerweise hat sich der Launcher dann schon selbst aktualisiert. Ging das nicht, zeigt er
+„Dein Launcher ist zu alt“ und einen Knopf zur Releases-Seite.
+
+### Selbst-Update
+
+Vor dem Tausch macht der neue Launcher einen Probelauf (`--selbsttest=VERSION`). Dann wird der
+alte als `MongoPartyLauncher.alt.exe` (Linux `.alt.x86_64`) gesichert, der neue an seine Stelle
+gesetzt und gestartet. Meldet der sich nicht, kommt der alte zurück. Die Sicherung verschwindet
+beim nächsten Aufräumen. Fehlt nach einem Absturz mitten im Tausch die eigentliche Startdatei
+(nur Windows), die Sicherung starten: Sie stellt sie wieder her. Ein Paket, das nicht lief,
+wird nicht von allein noch einmal versucht, nur über „Erneut prüfen“.
+
+Launcher bis 1.2.0 können das noch nicht und müssen einmal von Hand ersetzt werden.
 
 Sicherheit und Restrisiken: [SECURITY.md](SECURITY.md).
 
@@ -62,6 +77,11 @@ Release mit dem Tag `v<version>` an, mit drei Dateien:
 | `game_port` | UDP-Port des Spielservers (optional, der Launcher nutzt ihn nicht) |
 | `platforms` | `linux` und `windows`, je `file` (Dateiname im Release), `size` (Bytes), `sha256` (hex), `executable` (Startdatei im Zip) |
 
+Das **Launcher-Release** `latest` enthält ebenso ein `manifest.json` (`tools/sign_launcher.sh`),
+gleicher Umschlag, gleicher Schlüssel. Unterschiede: `game` ist `"mongo-party-launcher"`,
+`platforms.windows` hat zusätzlich `folder` (Ordner im Zip), `notes`, `min_launcher_version` und
+`game_port` fehlen.
+
 Neue optionale Felder sind jederzeit möglich. Wer ein Feld ändert oder entfernt, erhöht
 `format` **und** bringt vorher einen neuen Launcher heraus.
 
@@ -69,12 +89,18 @@ Neue optionale Felder sind jederzeit möglich. Wer ein Feld ändert oder entfern
 
 Veröffentlicht wird automatisch: `.github/workflows/release.yml` baut bei jedem Push auf `main`
 (oder von Hand über „Run workflow“) mit Godot 4.7.2 und hängt beide Zips an das Release
-**`latest`**.
+**`latest`**. Verteilte Launcher aktualisieren sich darauf, sobald die Version in `project.godot`
+höher ist.
 
 Einmalig nötig: Repository-Variable `LAUNCHER_PUBLIC_KEY` (Settings → Secrets and variables →
 Actions → Variables) mit dem **öffentlichen** Schlüssel. Josh gibt ihn im Spiel-Repo mit
-`tools/release.sh --public-key` aus. Ohne die Variable bricht der Workflow ab. Der private
-Schlüssel gehört nicht hierher, auch nicht als Secret.
+`tools/release.sh --public-key` aus. Ohne die Variable bricht der Workflow ab.
+
+Ebenfalls einmalig: Secret `RELEASE_KEY` im Environment `release` (Settings → Environments, nur
+Branch `main` erlauben) mit demselben **privaten** Schlüssel wie im Spiel-Repo. Damit signiert der
+Workflow `manifest.json`. Fehlt das Secret, erscheint das Release ohne Manifest (Warnung im
+Workflow) und kein Launcher aktualisiert sich. Passt es nicht zu `LAUNCHER_PUBLIC_KEY`, bricht der
+Workflow vor dem Hochladen ab.
 
 Lokal (Godot 4.7.2 mit Export-Vorlagen, `python3`, `openssl`):
 
@@ -91,7 +117,9 @@ GODOT=/pfad/zu/godot tests/run_tests.py
 ```
 
 Baut den Launcher und prüft ihn gegen ein nachgestelltes GitHub (`tests/fake_github.py`: HTTPS
-mit Wegwerf-Zertifikat, Weiterleitungen wie beim echten GitHub). Schalter des Launchers:
+mit Wegwerf-Zertifikat, Weiterleitungen wie beim echten GitHub). Am Ende ersetzt sich ein echter
+Launcher durch eine neuere Version (`tests/selbst_update.py`), auch mit Abbruch bei jedem Schritt.
+`.github/workflows/test.yml` macht das bei jedem Pull Request unter Linux und Windows. Schalter des Launchers:
 `--auto-update` (ohne Fenster prüfen und installieren, Exit-Code 0/1).
 
 ## Aufbau
@@ -99,8 +127,9 @@ mit Wegwerf-Zertifikat, Weiterleitungen wie beim echten GitHub). Schalter des La
 | Datei | Inhalt |
 |---|---|
 | `updater.gd` | Logik: Manifest laden und prüfen, Download, Entpacken, Umschalten, Start |
+| `self_updater.gd` | Selbst-Update des Launchers (baut auf `updater.gd` auf) |
 | `launcher.gd` | Oberfläche (aus Code gebaut) |
-| `tools/` | Bauen (`build_launcher.sh`, `launcher_helper.py`), Icon der Windows-Exe prüfen (`icon_pruefen.py`) |
+| `tools/` | Bauen (`build_launcher.sh`, `launcher_helper.py`), Launcher-Manifest signieren (`sign_launcher.sh`), Icon der Windows-Exe prüfen (`icon_pruefen.py`) |
 | `icon.svg`, `icon.ico` | Icon, dieselben Dateien wie im Spiel-Repo (dort bauen und hierher kopieren) |
 | `tests/` | Prüfungen |
 | `assets/` | Schrift Luckiest Guy (Apache-2.0), Hintergrundbild |

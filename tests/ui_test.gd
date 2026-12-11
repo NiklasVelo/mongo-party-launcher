@@ -35,6 +35,9 @@ func _run() -> void:
 	print("START installiert=", scene._updater.installed_version(), " spielbar=", not scene._play_button.disabled)
 	print("STATUS ", scene._status_label.text.replace("\n", " | "))
 	await _play(scene)
+	scene._launcher_hint = "kaputt"
+	scene._set_result("Spiel ist da.", Color.WHITE)
+	print("HINWEIS ", scene._status_label.text.replace("\n", " | "))
 	print("ENDE")
 	quit()
 

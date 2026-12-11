@@ -1,7 +1,7 @@
 extends Node
 ## Update-Logik des Launchers: signiertes Manifest aus dem neuesten GitHub-Release des
 ## Spiels laden und prüfen, Paket herunterladen, SHA-256 prüfen, entpacken, umschalten,
-## aufräumen und das Spiel starten.
+## aufräumen und das Spiel starten. Denselben Weg nutzt self_updater.gd für den Launcher.
 ## Keine Oberfläche: launcher.gd zeigt nur an, was hier passiert.
 ##
 ## Ablage im Benutzerdatenordner (Linux ~/.local/share/MongoPartyLauncher,
@@ -15,8 +15,10 @@ signal progress_changed(done: int, total: int)
 
 ## GitHub-Repo (OWNER/NAME), aus dessen Releases das Spiel kommt. Fest eingebaut.
 const GAME_REPO := "devjosh8/mongo-party"
-## Seite mit dem neuesten Launcher (der Launcher aktualisiert sich nicht selbst).
-const LAUNCHER_PAGE := "https://github.com/devjosh8/mongo-party-launcher/releases/latest"
+## GitHub-Repo, aus dessen Release "latest" der Launcher sich selbst aktualisiert.
+const LAUNCHER_REPO := "devjosh8/mongo-party-launcher"
+## Seite mit dem neuesten Launcher, falls das Selbst-Update nicht klappt.
+const LAUNCHER_PAGE := "https://github.com/" + LAUNCHER_REPO + "/releases/latest"
 
 const MANIFEST_FORMAT := 2
 const MANIFEST_FILE := "manifest.json"
@@ -30,10 +32,19 @@ const PACKAGE_MAX_BYTES := 1024 * 1024 * 1024
 ## GitHub leitet Downloads auf seine Ablage um (normal: 1 bis 2 Sprünge).
 const MAX_REDIRECTS := 5
 
+## Was dieser Updater lädt (self_updater.gd trägt hier den Launcher ein).
+var repo := GAME_REPO
+var manifest_game := "mongo-party"
+var product := "Spiel"
+
 ## Ergebnis von check(): Manifest-Inhalt (Dictionary) oder leer.
 var manifest: Dictionary = {}
 ## Letzte Fehlermeldung (Deutsch, für Spieler verständlich).
 var last_error := ""
+## Letztes check() kam gar nicht bis zum Manifest (offline, 404, Störung).
+var unreachable := false
+## Letztes check() fand ein Manifest, das einen neueren Launcher braucht.
+var manifest_too_new := false
 
 var _http: HTTPRequest
 var _cancelled := false
@@ -62,24 +73,24 @@ static func launcher_version() -> String:
 
 # --- Adressen bei GitHub -------------------------------------------------------
 
-static func manifest_url() -> String:
-	return "https://github.com/%s/releases/latest/download/%s" % [GAME_REPO, MANIFEST_FILE]
+func manifest_url() -> String:
+	return "https://github.com/%s/releases/latest/download/%s" % [repo, MANIFEST_FILE]
 
 
 ## Paket aus dem Release der signierten Version. Das Manifest nennt nur den Dateinamen.
-static func package_url(version: String, file: String) -> String:
-	return "https://github.com/%s/releases/download/v%s/%s" % [GAME_REPO, version, file]
+func package_url(version: String, file: String) -> String:
+	return "https://github.com/%s/releases/download/v%s/%s" % [repo, version, file]
 
 
-## Erlaubt sind nur https-Adressen der Releases von GAME_REPO und GitHubs eigene
+## Erlaubt sind nur https-Adressen der Releases von from_repo und GitHubs eigene
 ## Ablage (*.githubusercontent.com), auf die GitHub Downloads umleitet.
-static func is_allowed_url(url: String) -> bool:
+static func is_allowed_url(url: String, from_repo := GAME_REPO) -> bool:
 	var parts := url.split("?", true, 1)
 	if ".." in parts[0]:
 		return false
-	var repo := GAME_REPO.replace(".", "\\.")
+	var escaped := from_repo.replace(".", "\\.")
 	var release := RegEx.create_from_string(
-			"(?i)^https://github\\.com/%s/releases/(latest/download|download/[A-Za-z0-9._-]+)/[A-Za-z0-9._-]+$" % repo)
+			"(?i)^https://github\\.com/%s/releases/(latest/download|download/[A-Za-z0-9._-]+)/[A-Za-z0-9._-]+$" % escaped)
 	var storage := RegEx.create_from_string(
 			"^https://[a-z0-9-]+\\.githubusercontent\\.com/[A-Za-z0-9._~%/-]+$")
 	return release.search(parts[0]) != null or storage.search(parts[0]) != null
@@ -139,7 +150,7 @@ func _fetch(url: String, file: String, max_bytes: int, timeout: float) -> Dictio
 	_http.body_size_limit = max_bytes
 	_http.timeout = timeout
 	while true:
-		if not is_allowed_url(url):
+		if not is_allowed_url(url, repo):
 			push_warning("Adresse nicht erlaubt: " + url.get_slice("?", 0))
 			answer["error"] = "GitHub hat auf eine unerwartete Adresse verwiesen. Aus Sicherheitsgründen wurde nichts geladen."
 			break
@@ -179,19 +190,26 @@ static func _header(headers: PackedStringArray, key: String) -> String:
 func check() -> bool:
 	manifest = {}
 	last_error = ""
+	unreachable = false
+	manifest_too_new = false
 	_cancelled = false
 	if platform_key().is_empty():
 		return _fail("Dieses Betriebssystem (%s) wird nicht unterstützt." % OS.get_name())
 	status_changed.emit("Suche nach Updates ...")
 	var answer: Dictionary = await _fetch(manifest_url(), "", MANIFEST_MAX_BYTES, MANIFEST_TIMEOUT_SEC)
+	unreachable = answer["code"] == 404 or not answer["error"].is_empty()
 	if answer["code"] == 404:
-		# Ohne Release antwortet GitHub sofort mit 404, sonst erst nach der Weiterleitung.
-		return _fail("Es gibt noch kein veröffentlichtes Spiel." if answer["redirects"] == 0
-				else "Das neueste Spiel-Release ist unvollständig (%s fehlt)." % MANIFEST_FILE)
+		return _fail(_missing_manifest_text(answer["redirects"]))
 	if not answer["error"].is_empty():
 		return _fail(answer["error"])
 	var body: PackedByteArray = answer["body"]
 	return _parse_signed_manifest(body.get_string_from_utf8())
+
+
+func _missing_manifest_text(redirects: int) -> String:
+	# Ohne Release antwortet GitHub sofort mit 404, sonst erst nach der Weiterleitung.
+	return "Es gibt noch kein veröffentlichtes Spiel." if redirects == 0 \
+			else "Das neueste Spiel-Release ist unvollständig (%s fehlt)." % MANIFEST_FILE
 
 
 ## Die Datei manifest.json ist ein Umschlag: {"format", "data", "signature"}.
@@ -217,14 +235,15 @@ func _parse_signed_manifest(text: String) -> bool:
 	if not parsed is Dictionary:
 		return _fail("Die Update-Informationen sind beschädigt.")
 	var m: Dictionary = parsed
-	if str(m.get("game", "")) != "mongo-party" or int(m.get("format", 0)) < MANIFEST_FORMAT:
+	if str(m.get("game", "")) != manifest_game or int(m.get("format", 0)) < MANIFEST_FORMAT:
 		return _fail("Die Update-Informationen passen nicht zu diesem Launcher.")
 	if int(m.get("format", 0)) > MANIFEST_FORMAT:
+		manifest_too_new = true
 		return _fail("Die Update-Informationen sind zu neu für diesen Launcher. Bitte lade den neuen Launcher herunter.")
 	var platforms: Variant = m.get("platforms")
 	var entry: Variant = platforms.get(platform_key()) if platforms is Dictionary else null
 	if not is_valid_version(str(m.get("version", ""))) or not entry is Dictionary:
-		return _fail("Im neuesten Release gibt es keine Spielversion für %s." % OS.get_name())
+		return _fail("Im neuesten Release gibt es keine %sversion für %s." % [product, OS.get_name()])
 	var size := int(entry.get("size", 0))
 	if not _is_release_file_name(str(entry.get("file", ""))):
 		return _fail("Das Paket liegt laut Update-Informationen außerhalb des Releases. Es wird aus Sicherheitsgründen nicht geladen.")
@@ -269,36 +288,12 @@ func install() -> bool:
 	if not required_launcher_version().is_empty():
 		return _fail("Für dieses Update brauchst du einen neueren Launcher (mindestens %s)." % required_launcher_version())
 	var version := latest_version()
-	var entry: Dictionary = manifest["platforms"][platform_key()]
-	var expected_sha := str(entry["sha256"]).to_lower()
-	var expected_size := int(entry["size"])
-	var file := str(entry["file"])
-	DirAccess.make_dir_recursive_absolute(DOWNLOADS_DIR)
+	var exe := str(manifest["platforms"][platform_key()]["executable"])
+	var archive: String = await _download_package()
+	if archive.is_empty():
+		return false
 	DirAccess.make_dir_recursive_absolute(VERSIONS_DIR)
-	var archive := DOWNLOADS_DIR.path_join("mongo-party-%s-%s.zip" % [version, platform_key()])
-	DirAccess.remove_absolute(archive)
-
-	status_changed.emit("Lade Version %s herunter ..." % version)
-	# Nie mehr annehmen, als das signierte Manifest ankündigt (Platte volllaufen lassen).
-	var answer: Dictionary = await _fetch(package_url(version, file), archive, expected_size, 0.0)
-	if not answer["error"].is_empty():
-		DirAccess.remove_absolute(archive)
-		if answer["code"] == 404:
-			return _fail("Das neueste Spiel-Release ist unvollständig (%s fehlt)." % file)
-		return _fail(answer["error"])
-
-	status_changed.emit("Prüfe Download ...")
-	await get_tree().process_frame
-	var size := FileAccess.open(archive, FileAccess.READ).get_length() if FileAccess.file_exists(archive) else -1
-	var actual_sha := FileAccess.get_sha256(archive).to_lower()
-	if size != expected_size or actual_sha != expected_sha:
-		DirAccess.remove_absolute(archive)
-		push_warning("SHA-256 falsch: erwartet %s, bekommen %s (Größe %d/%d)" % [expected_sha, actual_sha, size, expected_size])
-		return _fail("Der Download ist beschädigt (Prüfsumme stimmt nicht) und wurde verworfen. Bitte versuche es noch einmal.")
-
-	status_changed.emit("Entpacke Version %s ..." % version)
-	var exe := str(entry["executable"])
-	var ok: bool = await _extract(archive, version, exe)
+	var ok: bool = await _extract(archive, VERSIONS_DIR.path_join(version), exe)
 	DirAccess.remove_absolute(archive)
 	if not ok:
 		return false
@@ -316,17 +311,51 @@ func install() -> bool:
 	return true
 
 
+## Lädt das Paket aus dem Manifest und prüft Größe und SHA-256. Rückgabe: Pfad oder leer.
+func _download_package() -> String:
+	var version := latest_version()
+	var entry: Dictionary = manifest["platforms"][platform_key()]
+	var expected_sha := str(entry["sha256"]).to_lower()
+	var expected_size := int(entry["size"])
+	var file := str(entry["file"])
+	DirAccess.make_dir_recursive_absolute(DOWNLOADS_DIR)
+	var archive := DOWNLOADS_DIR.path_join("%s-%s-%s.zip" % [manifest_game, version, platform_key()])
+	DirAccess.remove_absolute(archive)
+
+	status_changed.emit("Lade %s %s herunter ..." % ["Version" if repo == GAME_REPO else product, version])
+	# Nie mehr annehmen, als das signierte Manifest ankündigt (Platte volllaufen lassen).
+	var answer: Dictionary = await _fetch(package_url(version, file), archive, expected_size, 0.0)
+	if not answer["error"].is_empty():
+		DirAccess.remove_absolute(archive)
+		if answer["code"] == 404:
+			answer["error"] = "Das neueste %s-Release ist unvollständig (%s fehlt)." % [product, file]
+		_fail(answer["error"])
+		return ""
+
+	status_changed.emit("Prüfe Download ...")
+	await get_tree().process_frame
+	var size := FileAccess.open(archive, FileAccess.READ).get_length() if FileAccess.file_exists(archive) else -1
+	var actual_sha := FileAccess.get_sha256(archive).to_lower()
+	if size != expected_size or actual_sha != expected_sha:
+		DirAccess.remove_absolute(archive)
+		push_warning("SHA-256 falsch: erwartet %s, bekommen %s (Größe %d/%d)" % [expected_sha, actual_sha, size, expected_size])
+		_fail("Der Download ist beschädigt (Prüfsumme stimmt nicht) und wurde verworfen. Bitte versuche es noch einmal.")
+		return ""
+	status_changed.emit("Entpacke Version %s ..." % version)
+	return archive
+
+
 func cancel() -> void:
 	_cancelled = true
 	_http.cancel_request()
 	_http.request_completed.emit(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 
 
-func _extract(archive: String, version: String, exe: String) -> bool:
+## Entpackt archive nach target; exe ist die Startdatei darin.
+func _extract(archive: String, target: String, exe: String) -> bool:
 	var zip := ZIPReader.new()
 	if zip.open(archive) != OK:
 		return _fail("Das heruntergeladene Paket lässt sich nicht öffnen.")
-	var target := VERSIONS_DIR.path_join(version)
 	var temp := target + ".tmp"
 	_remove_tree(temp)
 	DirAccess.make_dir_recursive_absolute(temp)
@@ -356,17 +385,21 @@ func _extract(archive: String, version: String, exe: String) -> bool:
 	var exe_path := temp.path_join(exe)
 	if not FileAccess.file_exists(exe_path):
 		_remove_tree(temp)
-		return _fail("Im Paket fehlt die Spieldatei %s." % exe)
-	if OS.get_name() != "Windows":
-		FileAccess.set_unix_permissions(exe_path,
-				FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER
-				| FileAccess.UNIX_READ_GROUP | FileAccess.UNIX_EXECUTE_GROUP
-				| FileAccess.UNIX_READ_OTHER | FileAccess.UNIX_EXECUTE_OTHER)
+		return _fail("Im Paket fehlt die Datei %s." % exe)
+	_make_executable(exe_path)
 	_remove_tree(target)
 	if DirAccess.rename_absolute(temp, target) != OK:
 		_remove_tree(temp)
 		return _fail("Die neue Version konnte nicht eingerichtet werden.")
 	return true
+
+
+static func _make_executable(path: String) -> void:
+	if OS.get_name() != "Windows":
+		FileAccess.set_unix_permissions(path,
+				FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER
+				| FileAccess.UNIX_READ_GROUP | FileAccess.UNIX_EXECUTE_GROUP
+				| FileAccess.UNIX_READ_OTHER | FileAccess.UNIX_EXECUTE_OTHER)
 
 
 static func _is_safe_zip_path(name: String) -> bool:
